@@ -46,7 +46,7 @@ export const WRITE_TIMEOUT_MS = 15000;
  * instead; the credential written here is bound to this hostname, though, so
  * showQr warns when the two differ.
  */
-const PUBLIC_DEMO_ORIGIN = 'https://authenticate26.vercel.app';
+const PUBLIC_DEMO_ORIGIN = 'https://swissbit-ideem.vercel.app';
 const LOCAL_HOSTNAMES = ['localhost', '127.0.0.1', '[::1]', '::1'];
 
 /** E.164 allows 15 digits; 7 is the shortest number worth accepting. */
