@@ -38,7 +38,14 @@
  *     // auth.credential    -- the raw credential object from the SDK
  *     // auth.challengeData -- { challenge: string, signedChallenge: string }
  *                          //    for display purposes (may be absent)
+ *     // auth.verification -- what the ceremony proved and what the server's
+ *                          //    token validation answered (see below)
  *   }
+ *
+ *   // What the last successful enroll or authenticate proved, for display
+ *   const v = getLastVerification();
+ *   // v = { user, operation, passkey, at, credentialId, clientData,
+ *   //       challengeHash, signature, validation: { ok, status, jwt, error } }
  *
  * CONFIG (zsm_app_config.json):
  *   {
@@ -67,7 +74,7 @@
 
 import { UMFAClient } from '@ideem/zsm-client-sdk';
 
-import { hashSHA256 } from './ishield.js';
+import { hashSHA256, base64urlToBuffer, bufferToBase64url } from './ishield.js';
 
 // ---------------------------------------------------------------------------
 // Module-level state (private)
@@ -78,6 +85,13 @@ let zsmAppConfig = null;
 
 /** Active UMFAClient instance. Null when logged out or before init. */
 let umfaClient = null;
+
+/**
+ * What the last successful enroll() or authenticate() proved, read back by
+ * getLastVerification(). Null until one succeeds, and again after
+ * resetClient().
+ */
+let lastVerification = null;
 
 /**
  * Promise that resolves when zsm_app_config.json has been fetched and parsed.
@@ -161,6 +175,32 @@ export async function initializeZSMClient(user) {
  */
 export function resetClient() {
   umfaClient = null;
+  lastVerification = null;
+}
+
+/**
+ * What the last successful enroll() or authenticate() proved, for display.
+ * Null before the first one and after resetClient().
+ *
+ * SHAPE:
+ *   {
+ *     user: string,                 // the consumer_id the ceremony ran for
+ *     operation: 'enroll'|'authenticate',
+ *     passkey: boolean,             // Passkeys+ was part of the ceremony
+ *     at: string,                   // ISO time the ceremony finished
+ *     credentialId: string|null,    // the credential's id as the SDK returned it
+ *     clientData: { type, challenge, origin } | null,  // decoded clientDataJSON
+ *     challengeHash: string|null,   // SHA-256 hex of the clientDataJSON value
+ *     signature: string|null,       // base64url, or as the SDK returned it
+ *     validation: {                 // the server's answer to validateToken
+ *       ok: boolean, status: number|null, jwt: boolean, error: string|null
+ *     }
+ *   }
+ *
+ * @returns {object|null}
+ */
+export function getLastVerification() {
+  return lastVerification;
 }
 
 /**
@@ -233,7 +273,8 @@ export async function enroll(user, usingPasskeysPlus = false) {
 
   // Validate token with server when we get a token object back
   if (result && typeof result === 'object') {
-    await validateToken(user, result);
+    const validation = await postToken(user, result);
+    lastVerification = await describeVerification(user, 'enroll', usingPasskeysPlus, result, validation);
   }
 
   return result;
@@ -311,11 +352,14 @@ export async function authenticate(user, usingPasskeysPlus = false) {
   console.log('[authenticate] Output credential:', output.substring(0, 200) + (output.length > 200 ? '...' : ''));
 
   // Validate token with server
+  let verification = null;
   if (credential && typeof credential === 'object') {
-    await validateToken(user, credential);
+    const validation = await postToken(user, credential);
+    verification = await describeVerification(user, 'authenticate', usingPasskeysPlus, credential, validation);
+    lastVerification = verification;
   }
 
-  return { success: true, credential, challengeData };
+  return { success: true, credential, challengeData, verification };
 }
 
 /**
@@ -337,6 +381,17 @@ export async function authenticate(user, usingPasskeysPlus = false) {
  * @returns {Promise<boolean>} True if the server returned a 2xx response.
  */
 export async function validateToken(userId, token) {
+  return (await postToken(userId, token)).ok;
+}
+
+/**
+ * The validation POST behind validateToken(), answering in full: whether
+ * the server took the token, its HTTP status (null when it never answered),
+ * whether a JWT came back, and the error when the request itself failed.
+ *
+ * @returns {Promise<{ok: boolean, status: number|null, jwt: boolean, error: string|null}>}
+ */
+async function postToken(userId, token) {
   const requestBody = {
     application_id: zsmAppConfig.application_id,
     user_id: userId,
@@ -345,6 +400,7 @@ export async function validateToken(userId, token) {
   };
   console.group('[validateToken]');
   console.log('User:', userId, '| URL:', zsmAppConfig.validate_url);
+  let status = null;
   try {
     const response = await fetch(zsmAppConfig.validate_url, {
       method: 'POST',
@@ -354,14 +410,80 @@ export async function validateToken(userId, token) {
       },
       body: JSON.stringify(requestBody)
     });
+    status = response.status;
     const data = await response.json();
     console.log('Status:', response.status, response.ok ? 'OK' : 'FAIL');
     if (data.token) console.log('JWT present, length:', data.token.length);
     console.groupEnd();
-    return response.ok;
+    return { ok: response.ok, status, jwt: !!data.token, error: null };
   } catch (err) {
     console.error('Error:', err.message);
     console.groupEnd();
-    return false;
+    return { ok: false, status, jwt: false, error: err.message };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Verification details (display only; nothing here affects an outcome)
+// ---------------------------------------------------------------------------
+
+/**
+ * Text of a value that may be a base64url string, raw JSON text, bytes, or
+ * an array of byte values, which is how different SDK paths have handed
+ * WebAuthn fields back.
+ */
+function bytesOrText(value) {
+  if (typeof value === 'string') {
+    const text = value.trim();
+    return text.startsWith('{') ? text : new TextDecoder().decode(base64urlToBuffer(text));
+  }
+  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return new TextDecoder().decode(value);
+  if (Array.isArray(value)) return new TextDecoder().decode(new Uint8Array(value));
+  return null;
+}
+
+/** type, challenge and origin from a clientDataJSON value, or null when it does not decode. */
+function decodeClientData(value) {
+  try {
+    const data = value && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value) && !(value instanceof ArrayBuffer)
+      ? value
+      : JSON.parse(bytesOrText(value));
+    if (!data || typeof data !== 'object') return null;
+    return { type: data.type ?? null, challenge: data.challenge ?? null, origin: data.origin ?? null };
+  } catch (_) {
+    return null;
+  }
+}
+
+/** A signature or id as base64url when it is bytes, as-is when it is already a string. */
+function encodeBytes(value) {
+  if (value == null) return null;
+  if (typeof value === 'string') return value;
+  try {
+    if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return bufferToBase64url(value);
+    if (Array.isArray(value)) return bufferToBase64url(new Uint8Array(value).buffer);
+  } catch (_) { /* fall through */ }
+  return JSON.stringify(value);
+}
+
+/** The record getLastVerification() returns, built from one ceremony's credential. */
+async function describeVerification(user, operation, usingPasskeysPlus, credential, validation) {
+  const response = credential?.response ?? {};
+  let challengeHash = null;
+  if (response.clientDataJSON !== undefined) {
+    try {
+      challengeHash = await hashSHA256(JSON.stringify(response.clientDataJSON));
+    } catch (_) { /* leave it null */ }
+  }
+  return {
+    user,
+    operation,
+    passkey: !!usingPasskeysPlus,
+    at: new Date().toISOString(),
+    credentialId: encodeBytes(credential?.id ?? credential?.rawId ?? null),
+    clientData: decodeClientData(response.clientDataJSON),
+    challengeHash,
+    signature: encodeBytes(response.signature ?? null),
+    validation
+  };
 }

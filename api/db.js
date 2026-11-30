@@ -37,10 +37,9 @@ const ALLOWED_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'];
 // The attendee list the owner loaded that day holds 108 of 251 numbers
 // formatted, "(212) 614-6927" or "+44 7511 509261", while every page looks
 // up by bare digits (the User ID the booth QR gives the phone) and the API
-// matches the stored string exactly, so those attendees had no balance, no
-// contacts and no saved exchange. The reply keeps the route's shape, an
-// array of records, first match first, so no page changed. dev-server.mjs
-// and api/exchange.js import these two to do the same.
+// matches the stored string exactly, so those attendees could not be found.
+// The reply keeps the route's shape, an array of records, first match first,
+// so no page changed. dev-server.mjs imports these two to do the same.
 // ---------------------------------------------------------------------------
 const PHONE_ROUTE = /^\/users\/phone\/([^/]+)$/;
 
@@ -60,7 +59,7 @@ export function phoneLookupValue(method, path) {
 /**
  * The records whose phone, as bare digits, is `value` as bare digits, in the
  * list's order; an empty array when none, null when the list cannot be read.
- * `fetchImpl` and `base` let the exchange function pass its own timed fetch.
+ * `fetchImpl` and `base` let a caller pass its own timed fetch and upstream.
  */
 export async function matchByDigits(value, fetchImpl = fetch, base = DB_API) {
   const digits = phoneDigits(safeDecode(value));

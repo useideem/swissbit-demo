@@ -9,8 +9,8 @@
  * and handles screens, flash messages, popups, and event listeners.
  *
  * FLOW:
- *   1. Enter Game    -- on a bound device authenticate() with Passkeys+, no
- *                       key and no dialog; on an unbound device (an attendee
+ *   1. Log In        -- on a bound device authenticate() with Passkeys+, no
+ *                       key and no dialog; on an unbound device (a user
  *                       arriving from the registration QR) a dialog naming
  *                       the four steps, the USB key touch, whose User ID must
  *                       match the box, a second dialog handing over to the
@@ -20,16 +20,15 @@
  *                       A key that does not answer (a password manager in
  *                       front of the prompt, a cancel) asks whether to go
  *                       on without it: yes goes straight to the passkey and
- *                       the USB Key pill reads false (since 2026-10-19)
- *   2. Actions       -- the balance in points, then a step-up authenticate()
- *                       per protected action; Authenticate adds 25 points
- *                       the first time, then shows 0. A login lasts 36
- *                       hours: a return within them lands here, no prompt
- *   2b. P2P Exchange -- after the step-up, a QR code another attendee scans;
- *                       they confirm, verify with their passkey, and both
- *                       phones then show the other's contact (api/exchange.js)
+ *                       the USB Key pill reads false
+ *   2. Actions       -- Make a Payment and Change Settings, each behind a
+ *                       step-up authenticate(), and under them the panel
+ *                       showing what the last ZSM + Passkeys+ ceremony proved
+ *                       and whether the server validated its token. A login
+ *                       lasts 36 hours: a return within them lands here, no
+ *                       prompt
  *   3. Suspend       -- flag device as suspended, require the USB key to
- *                       reactivate
+ *                       reactivate (the button is hidden; the code stays)
  *
  * There is no New or Passkeys toggle (removed 2026-10-14): the device's own
  * state picks the ceremony, Passkeys+ is always part of it, and the User ID
@@ -53,7 +52,8 @@ import {
   checkAllEnrollment,
   enroll,
   authenticate,
-  resetClient
+  resetClient,
+  getLastVerification
 } from './umfa.js';
 
 import {
@@ -170,15 +170,15 @@ function hidePopup(action) {
 }
 
 // ---------------------------------------------------------------------------
-// Guide dialog -- the one-button dialog in front of a ceremony: what Enter
-// Game is about to do on a phone that is not bound yet, and the handoff from
+// Guide dialog -- the one-button dialog in front of a ceremony: what Log In
+// is about to do on a phone that is not bound yet, and the handoff from
 // the USB key to the passkey. The tap on its button is also the user gesture
 // the WebAuthn prompt that follows needs. Resolves 'ok' for the button and
 // 'cancel' for Escape; there is no cancel button (the owner's wording,
 // 2026-10-14).
 // ---------------------------------------------------------------------------
 
-/** The dialog in front of a first Enter Game: the four steps, then Start. */
+/** The dialog in front of a first Log In: the four steps, then Start. */
 const ONBOARDING_GUIDE = {
   title: "Let's get your phone ready.",
   lead: 'We are going to do 4 things',
@@ -299,720 +299,96 @@ const STATE = new State({
 });
 
 // ---------------------------------------------------------------------------
-// Action labels for protected actions
+// Protected actions -- each runs the Passkeys+ step-up (authenticate) and,
+// once it passes, says the action was approved. Nothing is sent anywhere:
+// the step-up is what the demo shows. Another action is one entry here and
+// a button with the same data-action in index.html.
 // ---------------------------------------------------------------------------
-const PROTECTED_ACTION_LABELS = {
-  'authenticate': 'Authenticate',
-  'p2p-contact-exchange': 'P2P Contact Exchange'
+const PROTECTED_ACTIONS = {
+  'make-payment': { label: 'Make a Payment', approved: 'Payment approved' },
+  'change-settings': { label: 'Change Settings', approved: 'Settings change approved' }
 };
 
 // ---------------------------------------------------------------------------
-// User database -- the account behind the User ID
-//
-// The Ideem user API (docs/user-api.md) holds one record per attendee, keyed
-// by the bare-digit phone number that is also the credential on the key. Its
-// balance is points, the same number the partner booths credit. The actions
-// that earn points credit that record through its balance endpoint once the
-// step-up has succeeded. The other actions only step up.
-//
-// The API is reached through the site's own /db proxy (dev-server.mjs
-// locally, api/db.js on Vercel) because it sends no CORS headers.
-// ---------------------------------------------------------------------------
-const DB_BASE = './db';
-
-/**
- * What each action earns, in points, the way a partner booth credits them
- * (since 2026-10-14; until then Authenticate charged this amount).
- * Authenticate earns its entry the first time only: once the credit has
- * landed, a marker in localStorage (AWARDED_PREFIX below) turns the entry
- * to 0 for that User ID on this device, the button says so, and later
- * presses step up and stop. P2P Contact Exchange earns its entry for every
- * NEW contact, on both sides, credited by api/exchange.js when the exchange
- * completes (NEW_CONTACT_POINTS there, since 2026-10-18; keep the two
- * equal): this page only draws the number on the button, which never turns
- * to 0 since no marker is written for it, and the outcome on the exchange
- * screen. Actions missing from this table step up and stop; they touch no
- * balance.
- */
-const ACTION_POINTS = {
-  'authenticate': 25,
-  'p2p-contact-exchange': 100
-};
-
-/**
- * The partner the user API records every credit from this page against. A
- * balance PATCH has required a non-blank `partner` string since 2026-10-16
- * (docs/user-api.md section 3a); the booths send their own names from
- * PARTNERS in partner.js, and this page, Ideem's, sends the owner's example.
- */
-const CREDIT_PARTNER = 'IDEEM';
-
-/**
- * localStorage marker that this device has credited an action's points for a
- * User ID: AWARDED_PREFIX + action + ':' + user. Per device, like every other
- * marker here: Reset Device clears it, and the user API has no field for it,
- * so a second phone would earn the points again.
- */
-const AWARDED_PREFIX = 'points_awarded:';
-
-function hasAwarded(user, actionKey) {
-  return localStorage.getItem(`${AWARDED_PREFIX}${actionKey}:${user}`) === 'true';
-}
-
-function setAwarded(user, actionKey) {
-  localStorage.setItem(`${AWARDED_PREFIX}${actionKey}:${user}`, 'true');
-}
-
-/**
- * What an action earns for this user now: its table entry the first time,
- * 0 once the points have been credited, undefined for an action that never
- * earns any.
- */
-function pointsFor(user, actionKey) {
-  const points = ACTION_POINTS[actionKey];
-  if (points === undefined) return undefined;
-  return hasAwarded(user, actionKey) ? 0 : points;
-}
-
-/** Puts what each action earns for this user on its button: "+25 pts", then "0 pts". */
-function renderActionPoints(user) {
-  document.querySelectorAll('button.btn-action[data-action]').forEach((btn) => {
-    const badge = btn.querySelector('.btn-points');
-    if (!badge) return;
-    const points = user ? pointsFor(user, btn.dataset.action) : undefined;
-    badge.textContent = points === undefined ? '' : points > 0 ? `+${formatPoints(points)}` : formatPoints(0);
-  });
-}
-
-const pointsFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
-const wholePointsFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
-
-/** "25 pts", "12.5 pts": every credit on this page, as on the partner page. */
-function formatPoints(n) {
-  return `${pointsFormat.format(n)} pts`;
-}
-
-/**
- * "1,030 pts": the balance, whole points only (the owner's rule, 2026-10-14),
- * rounded down so the screen never shows a point the record does not hold.
- */
-function formatBalance(n) {
-  return `${wholePointsFormat.format(Math.floor(n))} pts`;
-}
-
-/** The record for the logged-in user, or null when none is on file. */
-let account = null;
-/** Which User ID `account` was loaded for, so a stale record is never reused. */
-let accountFor = null;
-
-/**
- * Looks the logged-in user up by phone number. The API matches the stored
- * string exactly and answers an array, so this sends bare digits and takes
- * the first match. A User ID that is not phone-shaped has no record to find.
- *
- * @returns {Promise<{userId: number, balance: number}|null>}
- */
-async function findAccount(user) {
-  const digits = phoneDigits(user);
-  if (!digits) return null;
-  const res = await fetch(`${DB_BASE}/users/phone/${encodeURIComponent(digits)}`, { cache: 'no-store' });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`lookup returned ${res.status}`);
-  const body = await res.json();
-  const record = Array.isArray(body) ? body[0] ?? null : body;
-  return record ? { userId: record.userId, balance: Number(record.balance) } : null;
-}
-
-/**
- * Re-reads the account from the database and redraws the balance line. A
- * database that is down or has no record leaves the demo usable: the actions
- * still step up, they just have nothing to charge.
- */
-async function refreshAccount(user) {
-  accountFor = user;
-  try {
-    account = await findAccount(user);
-  } catch (err) {
-    console.warn('[account] lookup failed:', err.message);
-    account = null;
-  }
-  renderBalance();
-}
-
-function renderBalance() {
-  const line = document.getElementById('balance-display');
-  const value = document.getElementById('balance-value');
-  if (!line || !value) return;
-  const text = account ? formatBalance(account.balance) : '--';
-  if (account && !line.hidden && value.textContent !== '--' && value.textContent !== text) {
-    // The number just moved while on screen: a brief bump so it is seen
-    value.classList.remove('bump');
-    void value.offsetWidth;   // restarts the animation
-    value.classList.add('bump');
-  }
-  line.hidden = !account;
-  value.textContent = text;
-}
-
-/**
- * Moves the balance by `amount` through PATCH /users/:id/balance, recorded
- * against `partner` (a non-blank string the API has required since
- * 2026-10-16; a body without one is a 400). The API ADDS the amount it is
- * sent (a charge is a negative number), rounds to two decimals, and will
- * take the balance below zero without complaint, so the overdraft check
- * lives in the caller, not here. It is also not idempotent: a timed-out
- * request may have applied, so the caller must never retry.
- *
- * @returns {Promise<number>} The balance the server now holds.
- */
-async function adjustBalance(userId, amount, partner) {
-  const res = await fetch(`${DB_BASE}/users/${encodeURIComponent(userId)}/balance`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ amount, partner })
-  });
-  if (!res.ok) throw new Error(`balance update returned ${res.status}`);
-  const body = await res.json();
-  return Number(body.user?.balance ?? body.balance);
-}
-
-/**
- * Credits an action's points to the logged-in user's account after the
- * step-up has been authorized. The balance is re-read first so the number
- * on screen is what the server holds now, not what this page last saw.
- *
- * @returns {Promise<{state: string, message: string, awarded?: boolean}>} What
- *   to flash, with `awarded` set once the server has taken the credit.
- */
-async function awardPoints(user, actionLabel, points) {
-  await refreshAccount(user);
-  if (!account) {
-    return { state: 'success', message: `${actionLabel} Authorized (no account on file for the points)` };
-  }
-  try {
-    account.balance = await adjustBalance(account.userId, points, CREDIT_PARTNER);
-    renderBalance();
-    return { state: 'success', message: `${actionLabel} Authorized: ${formatPoints(points)} added`, awarded: true };
-  } catch (err) {
-    // The credit may or may not have landed. Re-read rather than retry, so a
-    // slow server never credits twice.
-    console.error('[account] credit failed:', err.message);
-    await refreshAccount(user);
-    return { state: 'failure', message: `${actionLabel} Authorized, but the points did not go through` };
-  }
-}
-
-// ---------------------------------------------------------------------------
-// P2P Contact Exchange
-//
-// Two logged-in attendees swap name and phone. The initiator taps the action,
-// passes the step-up, and gets a code from api/exchange.js that this page
-// shows as a QR. The responder scans it, lands here with ?exchange=<code>,
-// logs in the usual way, and that login is what authorizes sending their
-// User ID against the code. The server fills in both contacts from the user
-// database, writes the exchange to that database's exchanges table (one row
-// each way, so each attendee gains the other as a contact there), the
-// initiator's poll sees it, and both screens show the other person, say
-// whether the row landed, what this side earned for the contact (100 points
-// for a new one, credited by the server at completion, on both sides), and
-// list this attendee's contacts from the same database. The ZSM token never
-// leaves umfa.js: its validation window is a few seconds, so the server
-// trusts the User ID and looks the contact up itself.
+// Verification panel -- under the actions, what the last ZSM + Passkeys+
+// ceremony on this page proved: the passkey, the ZSM device binding, the
+// server's validation of the token, and the WebAuthn fields behind it.
+// umfa.js records the details (getLastVerification); this page names the
+// step that ran the ceremony (noteVerification) and draws them
+// (renderVerification).
 // ---------------------------------------------------------------------------
 
-/** The matchmaker, relative like DB_BASE: dev-server.mjs and Vercel both mount it here. */
-const EXCHANGE_API = './api/exchange';
-/** How often the initiator's page asks whether someone has scanned. */
-const EXCHANGE_POLL_MS = 2000;
-/** sessionStorage key holding a scanned code until this phone has logged in. */
-const PENDING_EXCHANGE_KEY = 'pendingExchange';
+/** { label, ...getLastVerification() } once a ceremony has succeeded on this page, else null. */
+let lastCheck = null;
 
-/**
- * The exchange this page is part of, if any. `role` is 'initiator' (this
- * phone showed the QR) or 'responder' (this phone scanned it). `record` is
- * the server's copy, refreshed by polling or by the completion response.
- * `confirmed` is the responder's tap on "Confirm sharing contact info";
- * until then the screen only asks. `outcome` is the terminal state the
- * screen was last drawn with (expired, used or an error), kept so a redraw
- * from updateUI, as the User ID is typed, does not lose it.
- */
-const exchange = { active: false, role: null, code: null, record: null, pollTimer: null, confirmed: false, outcome: null };
-
-function getPendingExchange() {
-  try { return sessionStorage.getItem(PENDING_EXCHANGE_KEY) || ''; } catch (_) { return ''; }
+/** Keeps the ceremony that just succeeded under the name of the step that ran it. */
+function noteVerification(label) {
+  const verification = getLastVerification();
+  lastCheck = verification ? { label, ...verification } : null;
 }
 
-function setPendingExchange(code) {
-  try {
-    if (code) sessionStorage.setItem(PENDING_EXCHANGE_KEY, code);
-    else sessionStorage.removeItem(PENDING_EXCHANGE_KEY);
-  } catch (_) { /* private mode: the code simply is not remembered */ }
-}
+const verifyTimeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 
-/** The URL the QR carries: this origin, since the code lives on the deployment that issued it. */
-function exchangeUrl(code) {
-  return `${location.origin}/?exchange=${encodeURIComponent(code)}`;
+/** One row of the panel: its value, and 'ok', 'bad' or 'muted' for the colour. */
+function setVerifyRow(id, text, state) {
+  const row = document.getElementById(id);
+  if (!row) return;
+  row.hidden = text == null || text === '';
+  const value = row.querySelector('dd');
+  value.textContent = text ?? '';
+  value.className = state ? `verify-${state}` : '';
 }
 
 /**
- * One call to the matchmaker. Never throws: a network failure comes back as
- * status 0 so every caller branches on the status alone.
+ * Draws the panel for `user`. The passkey and binding rows come from the SDK
+ * (`states`, as refreshPills returns them, or read here when not given); the
+ * rest from lastCheck, which is empty after a session restored on load until
+ * the next action runs a step-up.
  */
-async function exchangeFetch(query, body) {
-  try {
-    const res = await fetch(EXCHANGE_API + query, {
-      method: body ? 'POST' : 'GET',
-      cache: 'no-store',
-      headers: body ? { 'Content-Type': 'application/json' } : {},
-      body: body ? JSON.stringify(body) : undefined
-    });
-    let data = null;
-    try { data = await res.json(); } catch (_) { /* no body */ }
-    return { status: res.status, ok: res.ok, data: data ?? {} };
-  } catch (err) {
-    return { status: 0, ok: false, data: { error: err.message } };
+async function renderVerification(user, states = null) {
+  if (!document.getElementById('verification')) return;
+  const { hasZSM = false, hasPasskey = false } = states ?? await enrollmentStates(user);
+  const check = lastCheck && lastCheck.user === user ? lastCheck : null;
+  const validation = check?.validation;
+
+  setVerifyRow('verify-passkey',
+    hasPasskey ? (check?.passkey ? 'Verified' : 'Enrolled') : 'Not enrolled',
+    hasPasskey ? 'ok' : 'bad');
+  setVerifyRow('verify-binding', hasZSM ? 'Bound to this device' : 'Not bound', hasZSM ? 'ok' : 'bad');
+  setVerifyRow('verify-server',
+    !validation ? 'Not checked yet on this visit'
+      : validation.ok ? `Token validated (HTTP ${validation.status}${validation.jwt ? ', JWT issued' : ''})`
+      : `Not validated (${validation.status ? `HTTP ${validation.status}` : validation.error || 'no answer'})`,
+    !validation ? 'muted' : validation.ok ? 'ok' : 'bad');
+  setVerifyRow('verify-last',
+    check ? `${check.label}, ${verifyTimeFormat.format(new Date(check.at))}` : 'Tap an action to verify',
+    check ? '' : 'muted');
+
+  // The WebAuthn fields, folded away; only what the ceremony returned
+  document.getElementById('verify-details').hidden = !check;
+  setVerifyRow('verify-type', check?.clientData?.type);
+  setVerifyRow('verify-challenge', check?.clientData?.challenge);
+  setVerifyRow('verify-origin', check?.clientData?.origin);
+  setVerifyRow('verify-credential', check?.credentialId);
+  setVerifyRow('verify-hash', check?.challengeHash);
+  setVerifyRow('verify-signature', check?.signature);
+}
+
+/** Whether the SDK holds a ZSM credential and a passkey for `user`. */
+async function enrollmentStates(user) {
+  let hasZSM = false;
+  let hasPasskey = false;
+  if (user) {
+    try {
+      await initializeZSMClient(user);
+      const status = await checkAllEnrollment(user);
+      if (status && !(status instanceof Error)) {
+        hasZSM = status.hasZSMCred === true || !!status.zsmCredID;
+        hasPasskey = status.hasRemotePasskey === true;
+      }
+    } catch (_) {}
   }
-}
-
-/**
- * Initiator side, after the step-up: ask for a code, show it as a QR, and
- * poll until the other person has logged in or the code expires.
- */
-async function startExchange(user) {
-  const { ok, data } = await exchangeFetch('', { userId: user });
-  if (!ok) {
-    showFlash('action-status', `P2P Contact Exchange unavailable: ${data.error || 'no response'}`, 'failure', 4000);
-    return;
-  }
-  Object.assign(exchange, { active: true, role: 'initiator', code: data.code, record: data, outcome: null });
-  showScreen('EXCHANGE');
-  renderExchange();
-  await renderExchangeQr(exchangeUrl(data.code));
-  exchange.pollTimer = setTimeout(pollExchange, EXCHANGE_POLL_MS);
-}
-
-/** Re-reads the record; stops on completion, on expiry, or once the screen is left. */
-async function pollExchange() {
-  exchange.pollTimer = null;
-  if (!exchange.active || exchange.role !== 'initiator') return;
-  const { status, ok, data } = await exchangeFetch(`?code=${encodeURIComponent(exchange.code)}`);
-  if (!exchange.active) return;   // Done was tapped while the request was in flight
-  if (status === 404) {
-    renderExchange({ expired: true });
-    return;
-  }
-  if (ok) {
-    exchange.record = data;
-    if (data.responder) {
-      renderExchange();
-      applyExchangePoints(data);
-      void renderContacts(data.initiator);
-      return;
-    }
-  }
-  exchange.pollTimer = setTimeout(pollExchange, EXCHANGE_POLL_MS);
-}
-
-/**
- * Responder side, once the passkey verification has set STATE.loginID: send
- * this User ID against the scanned code. The record the invite read is kept
- * so the screen keeps naming the other person while it sends.
- */
-async function completeExchange(user, code) {
-  setPendingExchange('');
-  const record = exchange.code === code ? exchange.record : null;
-  Object.assign(exchange, { active: true, role: 'responder', code, record, confirmed: true, outcome: null });
-  showScreen('EXCHANGE');
-  renderExchange();
-  const { status, ok, data } = await exchangeFetch(`?code=${encodeURIComponent(code)}`, { userId: user });
-  if (!exchange.active) return;
-  if (status === 404) return renderExchange({ expired: true });
-  if (status === 409) return renderExchange({ used: true });
-  if (!ok) return renderExchange({ error: data.error || 'no response' });
-  exchange.record = data;
-  renderExchange();
-  applyExchangePoints(data);
-  void renderContacts(data.responder);
-}
-
-/**
- * Responder side, the moment the QR's URL opens: show who is asking and a
- * "Confirm sharing contact info" button, before any credential is touched.
- * The code stays in sessionStorage so a reload lands back on this screen.
- * A code the server no longer holds, or one already used, is said so here
- * and forgotten, so nobody digs out a key for nothing.
- */
-async function openExchangeInvite(code) {
-  setPendingExchange(code);
-  Object.assign(exchange, { active: true, role: 'responder', code, record: null, confirmed: false, outcome: null });
-  showScreen('EXCHANGE');
-  renderExchange();
-  const { status, ok, data } = await exchangeFetch(`?code=${encodeURIComponent(code)}`);
-  if (!exchange.active || exchange.code !== code) return;   // Cancel was tapped meanwhile
-  if (status === 404) {
-    setPendingExchange('');
-    return renderExchange({ expired: true });
-  }
-  if (!ok) return renderExchange({ error: data.error || 'no response' });
-  if (data.responder) {
-    setPendingExchange('');
-    return renderExchange({ used: true });
-  }
-  exchange.record = data;
-  renderExchange();
-}
-
-/**
- * The confirm tap. On a phone not logged in today the passkey verification
- * is the demo's own login: on a phone that is not bound yet that is the
- * iShield touch plus ZSM enrollment, on a bound phone the ZSM authenticate.
- * login() ends in updateUI, which keeps this screen up; the completion is
- * sent from here once it has set STATE.loginID, and never by a page load on
- * its own, so a session restored on load (since 2026-10-18) still has to be
- * confirmed. A phone already logged in gets the ZSM step-up alone, as for
- * the actions.
- */
-async function confirmExchange() {
-  const btn = document.getElementById('exchange-confirm');
-  if (!getUsername()) {
-    showFlash('flash-status', 'Enter your User ID first.', 'failure', 4000);
-    document.getElementById('username').focus();
-    return;
-  }
-  if (!STATE.loginID) {
-    await login(btn);
-    // Cancel during the login ends the exchange; a failed login leaves no loginID
-    if (STATE.loginID && exchange.active && exchange.code) await completeExchange(STATE.loginID, exchange.code);
-    return;
-  }
-  btn.classList.add('loading');
-  btn.setAttribute('aria-busy', 'true');
-  try {
-    const authResult = await authenticate(STATE.loginID, true);
-    if (!authResult.success) {
-      showFlash('flash-status', 'Passkey verification failed', 'failure', 4000);
-      return;
-    }
-    await completeExchange(STATE.loginID, exchange.code);
-  } finally {
-    btn.classList.remove('loading');
-    btn.removeAttribute('aria-busy');
-  }
-}
-
-/**
- * Puts the credit the matchmaker reports for this side onto the balance the
- * ACTIONS screen shows, from the balance the record carries when the
- * account on hand is this user's, otherwise by a re-read. Nothing to do
- * when this side earned nothing.
- */
-function applyExchangePoints(record) {
-  const mine = record?.points?.[exchange.role];
-  if (!mine?.credited || !STATE.loginID) return;
-  if (account && accountFor === STATE.loginID && Number.isFinite(mine.balance)) {
-    account.balance = mine.balance;
-    renderBalance();
-  } else {
-    void refreshAccount(STATE.loginID);
-  }
-}
-
-/** Leaves the exchange: stops polling and forgets the record and any pending code. */
-function endExchange() {
-  if (exchange.pollTimer) clearTimeout(exchange.pollTimer);
-  Object.assign(exchange, { active: false, role: null, code: null, record: null, pollTimer: null, confirmed: false, outcome: null });
-  setPendingExchange('');
-  document.getElementById('exchange-qr')?.replaceChildren();
-  document.getElementById('exchange-contact-list')?.replaceChildren();
-}
-
-/** Draws the QR with the vendored generator, the same way register.js does. */
-async function renderExchangeQr(url) {
-  const box = document.getElementById('exchange-qr');
-  try {
-    const { qrcode } = await import('./vendor/qrcode-generator/dist/qrcode.mjs');
-    const qr = qrcode(0, 'M');    // 0: smallest version the data fits in
-    qr.addData(url);
-    qr.make();
-    // scalable drops the pixel size so the stylesheet decides how big it
-    // prints; the margin is the four-module quiet zone a camera needs.
-    box.innerHTML = qr.createSvgTag({ cellSize: 8, margin: 8 * 4, scalable: true });
-  } catch (err) {
-    console.error('[exchange] QR failed:', err);
-    box.textContent = url;
-  }
-}
-
-/**
- * Puts the exchange on screen. The card shows the OTHER party once the record
- * has both sides; until then the status line says what is being waited on.
- * A terminal outcome passed in (expired, used, error) is remembered on
- * `exchange`, and a call without one redraws the last state.
- */
-function renderExchange(outcome) {
-  if (outcome !== undefined) exchange.outcome = outcome;
-  const { expired = false, used = false, error = '' } = exchange.outcome || {};
-  const $ = (id) => document.getElementById(id);
-  const record = exchange.record;
-  const initiator = exchange.role === 'initiator';
-  const complete = !!(record && record.responder);
-  const other = complete ? (initiator ? record.responder : record.initiator) : null;
-  const over = complete || expired || used || !!error;
-  const awaitingConfirm = !initiator && !exchange.confirmed;
-
-  let title = 'P2P Contact Exchange';
-  let status;
-  let state;
-  if (expired) {
-    status = initiator
-      ? 'This code expired before anyone scanned it.'
-      : 'This QR code has expired. Ask them to tap P2P Contact Exchange again.';
-    state = 'failure';
-  } else if (used) {
-    status = 'This code was already used by someone else.';
-    state = 'failure';
-  } else if (error) {
-    status = `Exchange failed: ${error}`;
-    state = 'failure';
-  } else if (complete) {
-    title = 'Contact received';
-    status = initiator
-      ? 'Exchange complete. They have your contact too.'
-      : `Exchange complete. ${displayName(record.initiator)} has your contact too.`;
-    state = 'success';
-  } else if (awaitingConfirm) {
-    // The prompt says where this phone stands: signed in today (the session
-    // restored on load, the User ID read-only above), a User ID in the box
-    // but no login yet, or nothing in the box at all, which on a phone that
-    // has played before means a storage area the login never reached (a
-    // private tab, most often): the passkey rebinds it on Confirm.
-    title = 'Confirm sharing contact info';
-    const asking = record ? `${displayName(record.initiator)} wants to exchange contact info with you.` : '';
-    status = !record ? 'Checking this code…'
-      : STATE.loginID
-        ? `${asking} You are signed in as ${formatPhone(STATE.loginID)}: confirm with your passkey, and you both see each other's name and phone.`
-      : getUsername()
-        ? `${asking} Tap Confirm to verify with your passkey, and you both see each other's name and phone.`
-        : `${asking} This browser tab doesn't remember you (a private tab, perhaps). Enter your User ID above, then tap Confirm to verify with your passkey.`;
-    state = 'info';
-  } else {
-    title = initiator ? 'Have them scan this code' : 'Exchanging contacts…';
-    status = initiator ? 'Waiting for the other person to confirm…' : 'Sending your contact…';
-    state = 'info';
-  }
-
-  $('exchange-title').textContent = title;
-  $('exchange-status').textContent = status;
-  $('exchange-status').className = 'flash ' + state;
-  $('exchange-qr-section').hidden = !(initiator && !over);
-  // The confirm button appears once the invite knows who is asking; Cancel
-  // steps down to secondary beside it and is the only button otherwise.
-  const confirmBtn = $('exchange-confirm');
-  confirmBtn.hidden = !(awaitingConfirm && !over && !!record);
-  $('exchange-done').textContent = over ? 'Done' : 'Cancel';
-  $('exchange-done').className = 'btn ' + (confirmBtn.hidden ? 'btn-primary' : 'btn-secondary');
-
-  const card = $('exchange-card');
-  card.hidden = !other;
-  if (other) {
-    $('exchange-name').textContent = other.found ? displayName(other) : 'No contact record';
-    $('exchange-phone').textContent = other.found ? formatPhone(other.phone) : '';
-    $('exchange-phone').hidden = !other.found;
-    $('exchange-userid').textContent = `User ID: ${other.userId}`;
-    const photo = $('exchange-photo');
-    const hasPhoto = typeof other.photo === 'string' && /^(https?:|data:image\/)/.test(other.photo);
-    photo.hidden = !hasPhoto;
-    if (hasPhoto) photo.src = other.photo;
-    else photo.removeAttribute('src');
-  }
-
-  // Once both sides are in, say whether the exchange reached the user
-  // database (api/exchange.js writes it there, one row each way). A record
-  // from before that existed has no `upstream` and shows nothing.
-  const saved = $('exchange-saved');
-  const upstream = complete ? record.upstream : null;
-  saved.hidden = !upstream;
-  saved.className = 'exchange-saved ' + (upstream?.saved ? 'success' : 'failure');
-  saved.textContent = !upstream ? ''
-    : upstream.saved ? 'Saved: you are in each other\'s contacts in the conference database.'
-    : `Not saved to the conference database: ${upstream.reason || 'unknown error'}.`;
-  // What this side earned for the contact (api/exchange.js credits it at
-  // completion: 100 points for a new contact). A record without `points` is
-  // from before that existed and shows nothing.
-  const pointsLine = $('exchange-points');
-  const mine = complete && record.points ? record.points[initiator ? 'initiator' : 'responder'] : null;
-  const pointsText = mine ? exchangePointsText(mine, record.points.amount, other) : '';
-  pointsLine.hidden = !pointsText;
-  pointsLine.className = 'exchange-saved ' + (mine?.credited ? 'success' : 'failure');
-  pointsLine.textContent = pointsText;
-  // The contacts list belongs to a completed exchange only; renderContacts
-  // fills and shows it once the list has been read.
-  if (!complete) $('exchange-contacts').hidden = true;
-
-  // Off localhost, a Map-backed store means Redis is not wired up yet: the
-  // exchange may work on a warm instance and then not, so say so rather
-  // than let it look like a bug in the pages.
-  const note = $('exchange-note');
-  const memoryOffLocalhost = record?.store === 'memory'
-    && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-  note.hidden = !memoryOffLocalhost;
-  note.textContent = memoryOffLocalhost
-    ? 'This deployment has no Redis store, so an exchange can be lost between function instances. Add Upstash Redis to the Vercel project.'
-    : '';
-}
-
-function displayName(contact) {
-  if (!contact) return '';
-  const name = `${contact.firstName || ''} ${contact.lastName || ''}`.trim();
-  return name || contact.userId || '';
-}
-
-/**
- * The line under the other person's card for what this side earned, worded
- * from the outcome code api/exchange.js sends (creditNewContacts there).
- * An unknown code draws nothing.
- */
-function exchangePointsText(outcome, amount, other) {
-  const points = formatPoints(amount);
-  switch (outcome.code) {
-    case 'new':
-      return `You earned ${points} for a new contact.`
-        + (Number.isFinite(outcome.balance) ? ` Balance: ${formatBalance(outcome.balance)}.` : '');
-    case 'known': return `No points this time: ${displayName(other)} was already in your contacts.`;
-    case 'unread': return 'No points: your contacts could not be read to tell whether this one is new.';
-    case 'unsaved': return 'No points: the contact was not saved to the conference database.';
-    case 'no-record': return 'No points: no account on file for the points.';
-    case 'failed': return `The ${points} for this new contact did not go through.`;
-    default: return '';
-  }
-}
-
-/**
- * Lists this attendee's contacts from the user API (GET
- * /users/id/:recordId/contacts, by the record id the exchange record carries
- * for each side) under the other person's card. Shown only once a list has
- * been read and is not empty: a User ID with no record, or a database that
- * does not answer, leaves the section hidden.
- */
-async function renderContacts(mine) {
-  const section = document.getElementById('exchange-contacts');
-  const list = document.getElementById('exchange-contact-list');
-  if (!section || !list) return;
-  const contacts = Number.isInteger(mine?.recordId) ? await fetchContacts(mine.recordId) : null;
-  if (!exchange.active) return;   // Done was tapped while the request was in flight
-  list.replaceChildren(...(contacts || []).map(contactRow));
-  section.hidden = !contacts || contacts.length === 0;
-}
-
-/** The contacts the user API holds for a record id, in the order it sends them; null when they cannot be read. */
-async function fetchContacts(recordId) {
-  try {
-    const res = await fetch(`${DB_BASE}/users/id/${encodeURIComponent(recordId)}/contacts?limit=100`, { cache: 'no-store' });
-    if (!res.ok) return null;
-    const body = await res.json();
-    return Array.isArray(body?.contacts) ? body.contacts : null;
-  } catch (_) {
-    return null;
-  }
-}
-
-/** The contact's name, or its phone when the record has none. */
-function contactName(contact) {
-  const fullName = `${contact.firstName || ''} ${contact.lastName || ''}`.trim();
-  return fullName || formatPhone(contact.phone) || 'Unknown';
-}
-
-/** One row of a contact list: the name, then phone, company and email. */
-function contactRow(contact) {
-  const li = document.createElement('li');
-  li.className = 'contact-row';
-  const name = document.createElement('span');
-  name.className = 'contact-row-name';
-  name.textContent = contactName(contact);
-  const detail = document.createElement('span');
-  detail.className = 'contact-row-detail';
-  detail.textContent = [formatPhone(contact.phone), contact.Company, contact.email].filter(Boolean).join(' · ');
-  li.append(name, detail);
-  return li;
-}
-
-// ---------------------------------------------------------------------------
-// Contacts — View Contacts on the ACTIONS screen (2026-10-14). The attendees
-// this user has exchanged contacts with, read from the user API by the
-// record id the login loaded (GET /users/id/:recordId/contacts, the same
-// list the exchange screen draws), on their own screen with an "Email me
-// the list" link: a mailto: with the subject and body filled in, which a
-// phone opens in its mail app. No step-up: it is this attendee's own list
-// on a logged-in device.
-// ---------------------------------------------------------------------------
-const contacts = { active: false, list: null };
-const CONTACTS_EMAIL_SUBJECT = 'My Authenticate 2026 contacts';
-
-/** What the CONTACTS screen says in each state; 'loaded' draws the count instead. */
-const CONTACTS_MESSAGES = {
-  loading: 'Reading your contacts…',
-  norecord: 'This User ID has no record in the user database, so there is no contact list to show.',
-  failed: 'Could not read your contacts. Check the connection and tap View Contacts again.',
-  empty: 'No contacts yet. Tap P2P Contact Exchange and have another attendee scan your code.'
-};
-
-/** The View Contacts tap: the screen comes up at once, the list follows. */
-async function openContacts(user) {
-  contacts.active = true;
-  contacts.list = null;
-  showScreen('CONTACTS');
-  renderContactsScreen('loading');
-  if (!account) await refreshAccount(user);   // a lookup that failed at login gets another go
-  if (!contacts.active) return;
-  if (!account) return renderContactsScreen('norecord');
-  const list = await fetchContacts(account.userId);
-  if (!contacts.active) return;   // Back was tapped while the request was in flight
-  contacts.list = list;
-  renderContactsScreen(list === null ? 'failed' : list.length ? 'loaded' : 'empty');
-}
-
-/** Back, or Log Out: forgets the list and leaves the screen to updateUI. */
-function closeContacts() {
-  contacts.active = false;
-  contacts.list = null;
-  document.getElementById('contacts-list')?.replaceChildren();
-}
-
-function renderContactsScreen(state) {
-  const status = document.getElementById('contacts-status');
-  const list = document.getElementById('contacts-list');
-  const email = document.getElementById('contacts-email');
-  if (!status || !list || !email) return;
-  const rows = contacts.list || [];
-  status.textContent = state === 'loaded'
-    ? `${rows.length} contact${rows.length === 1 ? '' : 's'} from P2P Contact Exchange`
-    : CONTACTS_MESSAGES[state];
-  status.className = 'contacts-status' + (state === 'failed' || state === 'norecord' ? ' failure' : '');
-  list.replaceChildren(...rows.map(contactRow));
-  list.hidden = rows.length === 0;
-  email.hidden = rows.length === 0;
-  email.href = rows.length ? contactsMailto(rows) : '#';
-}
-
-/**
- * A mailto: link carrying the list, so a tap opens the phone's mail app
- * with the subject and body filled in. No recipient: no read we can make
- * returns this attendee's own email (docs/user-api.md §3b), so the address
- * is theirs to type. One contact per block, a blank line between, CRLF
- * line breaks as RFC 6068 asks.
- */
-function contactsMailto(list) {
-  const lines = [`Contacts from P2P Contact Exchange at Authenticate 2026 (${list.length}):`, ''];
-  for (const contact of list) {
-    lines.push(contactName(contact));
-    if (contact.phone) lines.push(`Phone: ${formatPhone(contact.phone)}`);
-    if (contact.Company) lines.push(`Company: ${contact.Company}`);
-    if (contact.email) lines.push(`Email: ${contact.email}`);
-    lines.push('');
-  }
-  lines.push(`Sent from the Authenticate 2026 demo, ${location.origin}`);
-  const subject = `${CONTACTS_EMAIL_SUBJECT} (${list.length})`;
-  return `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join('\r\n'))}`;
+  return { hasZSM, hasPasskey };
 }
 
 /** (913) 555-1235 for a ten-digit number; anything else as stored. */
@@ -1208,18 +584,9 @@ function localMarkerStates(user) {
 
 /** What the four indicators read for this user on this device. */
 async function snaIndicatorStates(user) {
-  let device = false;
-  let passkey = false;
-  try {
-    await initializeZSMClient(user);
-    const status = await checkAllEnrollment(user);
-    if (status && !(status instanceof Error)) {
-      device = status.hasZSMCred === true || !!status.zsmCredID;
-      passkey = status.hasRemotePasskey === true;
-    }
-  } catch (_) {}
+  const { hasZSM, hasPasskey } = await enrollmentStates(user);
   const { keyHere, numberHere } = localMarkerStates(user);
-  return { ishield: keyHere, number: numberHere, device, passkey };
+  return { ishield: keyHere, number: numberHere, device: hasZSM, passkey: hasPasskey };
 }
 
 function renderSnaIndicators(states) {
@@ -1234,11 +601,9 @@ function renderSnaIndicators(states) {
 // showScreen — simple screen switcher
 // ---------------------------------------------------------------------------
 const SCREEN_ANNOUNCEMENTS = {
-  'LOGIN': 'Login screen. Enter your user ID and tap Enter Game.',
+  'LOGIN': 'Login screen. Enter your user ID and tap Log In.',
   'SNA': 'Phone number verification screen. Tap Verify my number.',
-  'ACTIONS': 'Actions screen. You are logged in.',
-  'EXCHANGE': 'P2P Contact Exchange screen.',
-  'CONTACTS': 'Your contacts screen.'
+  'ACTIONS': 'Actions screen. You are logged in.'
 };
 
 function showScreen(screenId) {
@@ -1253,11 +618,9 @@ function showScreen(screenId) {
   }
 
   // The User ID can always be changed before logging in. It is read-only
-  // once logged in (ACTIONS, CONTACTS, or EXCHANGE after the responder has verified)
-  // and on SNA (the number being verified is the one on screen). A
-  // responder who has only scanned so far can still correct it.
-  const loggedInScreen = screenId === 'ACTIONS' || screenId === 'CONTACTS' || (screenId === 'EXCHANGE' && !!STATE.loginID);
-  document.getElementById('username').readOnly = loggedInScreen || screenId === 'SNA';
+  // once logged in (ACTIONS) and on SNA (the number being verified is the
+  // one on screen).
+  document.getElementById('username').readOnly = screenId === 'ACTIONS' || screenId === 'SNA';
 
   // Announce screen change to screen readers
   const announcer = document.getElementById('screen-announcer');
@@ -1277,18 +640,7 @@ async function refreshPills(user) {
   const hasIShield = keyHere;
 
   // ZSM & Passkey status (SDK)
-  let hasZSM = false;
-  let hasPasskey = false;
-  if (user) {
-    try {
-      await initializeZSMClient(user);
-      const status = await checkAllEnrollment(user);
-      if (status && !(status instanceof Error)) {
-        hasZSM = status.hasZSMCred === true || !!status.zsmCredID;
-        hasPasskey = status.hasRemotePasskey === true;
-      }
-    } catch (_) {}
-  }
+  const { hasZSM, hasPasskey } = await enrollmentStates(user);
 
   function setPill(el, value) {
     el.textContent = value;
@@ -1326,45 +678,27 @@ async function refreshPills(user) {
 // ---------------------------------------------------------------------------
 async function updateUI() {
   const user = getUsername();
-  const { fullyEnrolled, suspended } = await refreshPills(user);
+  const pills = await refreshPills(user);
+  const { fullyEnrolled, suspended } = pills;
 
   // Suspend button — enabled only when fully enrolled and not already suspended
   document.getElementById('suspend-device').disabled = !(fullyEnrolled && !suspended);
 
-  // Enter Game needs a User ID; its label says when the device is suspended
+  // Log In needs a User ID; its label says when the device is suspended
   const loginBtn = document.getElementById('login-btn');
   loginBtn.disabled = !user;
-  loginBtn.textContent = suspended ? 'Reactivate & Enter Game' : 'Enter Game';
-
-  // What each action earns for this user, on its button
-  renderActionPoints(STATE.loginID || user);
+  loginBtn.textContent = suspended ? 'Reactivate & Log In' : 'Log In';
 
   // Determine which screen to show
   if (STATE.loginID) {
     // A fresh login starts the 36-hour session; a restored one keeps its time
     if (readSession()?.user !== STATE.loginID) saveSession(STATE.loginID);
-    if (exchange.active) {
-      // A pending invite is completed by confirmExchange after the login it
-      // runs, never here: a session restored on load lands on the confirm
-      // screen as the signed-in user, and the prompt is redrawn to say so.
-      showScreen('EXCHANGE');
-      renderExchange();
-    } else if (contacts.active) {
-      showScreen('CONTACTS');
-    } else {
-      showScreen('ACTIONS');
-    }
-    // Load the account once per login; the actions with a cost re-read it themselves.
-    if (accountFor !== STATE.loginID) await refreshAccount(STATE.loginID);
+    showScreen('ACTIONS');
+    await renderVerification(STATE.loginID, user === STATE.loginID ? pills : null);
   } else if (snaResolve) {
     // A number check is waiting for its Verify or Continue: nothing else
     // moves the screen until it settles.
     showScreen('SNA');
-  } else if (exchange.active) {
-    // Scanned a P2P QR and not verified yet: the confirm screen stays up,
-    // its prompt redrawn for whether the User ID box has been filled in
-    showScreen('EXCHANGE');
-    renderExchange();
   } else {
     showScreen('LOGIN');
   }
@@ -1384,6 +718,7 @@ async function bindDevice(user, { keySkipped = false, keyError = '' } = {}) {
     showFlash('flash-status', 'Device binding failed', 'failure');
     return false;
   }
+  noteVerification('Device binding');
 
   // The local enrollment marker: the USB Key pill reads it as 'true', or as
   // 'false' when the attendee went on without the key (boundWithoutKey, with
@@ -1394,7 +729,7 @@ async function bindDevice(user, { keySkipped = false, keyError = '' } = {}) {
 
   // The simulated SNA number check, ending on the four indicators
   if (!(await ensureNumberVerified(user))) {
-    showFlash('flash-status', 'Number not verified. Tap Enter Game to try again.', 'failure', 4000);
+    showFlash('flash-status', 'Number not verified. Tap Log In to try again.', 'failure', 4000);
     await updateUI();
     return false;
   }
@@ -1428,6 +763,7 @@ async function bindWithPasskey(user) {
   await initializeZSMClient(user);
   const enrollResult = await enroll(user, 'required');
   if (!enrollResult || enrollResult === false || enrollResult instanceof Error) return false;
+  noteVerification('Passkey sign-in on this browser');
 
   // The counterparts of what the first binding wrote in another storage
   // area, each saying it did not happen here (the pills read them as false)
@@ -1444,12 +780,11 @@ async function bindWithPasskey(user) {
 }
 
 // ---------------------------------------------------------------------------
-// login — Enter Game. The passkey alone on a bound device, and alone again
+// login — Log In. The passkey alone on a bound device, and alone again
 // on a browser that lost the binding but whose person the server knows by
 // their passkey (bindWithPasskey); the USB key only where there is no
 // passkey to ask instead (the first binding) and after a suspension
-// (reactivation). `btn` is whichever button started it: Enter Game, or the
-// exchange screen's Confirm.
+// (reactivation).
 //
 // The device's own state picks the ceremony. A device that holds a ZSM
 // credential for the typed User ID and is not suspended goes straight to the
@@ -1503,6 +838,7 @@ async function login(btn = document.getElementById('login-btn')) {
           showFlash('flash-status', 'Passkeys+ enrollment failed', 'failure');
           return;
         }
+        noteVerification('Passkey enrollment');
         // A device bound before the number check existed gets it here
         if (!(await ensureNumberVerified(user))) {
           await updateUI();
@@ -1519,6 +855,7 @@ async function login(btn = document.getElementById('login-btn')) {
         showFlash('flash-status', 'Login failed', 'failure');
         return;
       }
+      noteVerification('Log in');
       // A device bound before the number check existed gets it here; one
       // that has it answers at once.
       if (!(await ensureNumberVerified(user))) {
@@ -1608,6 +945,7 @@ async function login(btn = document.getElementById('login-btn')) {
       showFlash('flash-status', 'Reactivation failed', 'failure');
       return;
     }
+    noteVerification('Reactivation');
     setSuspended(user, false);
     STATE.loginID = user;
     await updateUI();
@@ -1623,63 +961,38 @@ async function login(btn = document.getElementById('login-btn')) {
 }
 
 // ---------------------------------------------------------------------------
-// handleProtectedAction
+// handleProtectedAction — the Passkeys+ step-up behind each action button,
+// then the approval, and the verification panel redrawn for the ceremony
+// that just ran
 // ---------------------------------------------------------------------------
 async function handleProtectedAction(actionKey) {
-  const actionLabel = PROTECTED_ACTION_LABELS[actionKey] ?? 'Protected Action';
+  const action = PROTECTED_ACTIONS[actionKey] ?? { label: 'Protected action', approved: 'Approved' };
 
   if (!STATE.loginID) {
-    showFlash('action-status', `${actionLabel} Failed`, 'failure', 2000);
+    showFlash('action-status', `${action.label} failed`, 'failure', 2000);
     return;
   }
 
   const authResult = await authenticate(STATE.loginID, true);
 
   if (!authResult.success) {
-    showFlash('action-status', `${actionLabel} Failed`, 'failure', 2000);
+    showFlash('action-status', `${action.label} failed: passkey not verified`, 'failure', 3000);
     return;
   }
 
-  // P2P Contact Exchange has its own screen: the step-up above is what
-  // authorizes issuing a code, and the exchange takes it from there.
-  if (actionKey === 'p2p-contact-exchange') {
-    await startExchange(STATE.loginID);
-    return;
-  }
-
-  // The step-up is what the action protects; an action that earns points
-  // then credits the user database, the first time. The other actions, and
-  // a repeat, are done at this point.
-  const points = pointsFor(STATE.loginID, actionKey);
-  if (points === undefined) {
-    showFlash('action-status', `${actionLabel} Authorized`, 'success', 2000);
-    return;
-  }
-  if (points === 0) {
-    showFlash('action-status', `${actionLabel} Authorized (points already earned)`, 'success', 3000);
-    return;
-  }
-  showFlash('action-status', `${actionLabel} Authorized, adding ${formatPoints(points)}...`, 'success', 10000);
-  const outcome = await awardPoints(STATE.loginID, actionLabel, points);
-  if (outcome.awarded) {
-    setAwarded(STATE.loginID, actionKey);
-    renderActionPoints(STATE.loginID);
-  }
-  showFlash('action-status', outcome.message, outcome.state, 4000);
+  noteVerification(action.label);
+  showFlash('action-status', action.approved, 'success', 3000);
+  await renderVerification(STATE.loginID, await refreshPills(STATE.loginID));
 }
 
 // ---------------------------------------------------------------------------
 // logOut
 // ---------------------------------------------------------------------------
 async function logOut() {
-  endExchange();
   clearSession();
-  closeContacts();
   resetClient();
   STATE.reset();
-  account = null;
-  accountFor = null;
-  renderBalance();
+  lastCheck = null;
   await updateUI();
 }
 
@@ -1691,10 +1004,7 @@ async function logOut() {
 // on ACTIONS with no ceremony, provided the device is not suspended and
 // still holds the ZSM credential. The timestamp is the login's; a return
 // does not refresh it. Log Out clears it and Reset Device wipes it with the
-// rest. A page opened from a P2P invite restores it like any other load
-// (since 2026-10-18; before, it never did, and a responder logged in that
-// day found an editable, apparently logged-out page): the confirm is still
-// a verification, the ZSM step-up, and no load completes an exchange.
+// rest.
 // ---------------------------------------------------------------------------
 const SESSION_KEY = 'session';
 const SESSION_TTL_MS = 36 * 60 * 60 * 1000;
@@ -1780,11 +1090,10 @@ async function suspendDevice() {
 // DOMContentLoaded — wire up event listeners
 // ---------------------------------------------------------------------------
 document.addEventListener('DOMContentLoaded', () => {
-  // Enter Game
+  // Log In
   document.getElementById('login-btn').addEventListener('click', () => login());
 
-  // Protected action buttons (View Leaderboard is a plain link, not one of
-  // these). What each earns is drawn on it by updateUI (renderActionPoints).
+  // Protected action buttons: data-action names the PROTECTED_ACTIONS entry
   document.querySelectorAll('button.btn-action[data-action]').forEach((btn) => {
     btn.addEventListener('click', async (e) => {
       e.preventDefault();
@@ -1804,29 +1113,12 @@ document.addEventListener('DOMContentLoaded', () => {
   // Log Out
   document.getElementById('logout-btn').addEventListener('click', () => logOut());
 
-  // View Contacts and its Back: the list screen, no step-up
-  document.getElementById('view-contacts-btn').addEventListener('click', () => openContacts(STATE.loginID));
-  document.getElementById('contacts-back').addEventListener('click', async () => {
-    closeContacts();
-    await updateUI();
-  });
-
-  // Confirm on the exchange screen: the responder's passkey verification
-  document.getElementById('exchange-confirm').addEventListener('click', () => confirmExchange());
-
   // The SNA screen: Verify plays the simulated check and Continue settles
   // the gate the login path is waiting on. There is no Cancel (removed
   // 2026-10-14): the way to a different User ID is Log Out afterwards, or
   // Reset Device.
   document.getElementById('sna-verify').addEventListener('click', () => runSnaCheck());
   document.getElementById('sna-continue').addEventListener('click', () => finishSna(true));
-
-  // Done / Cancel on the exchange screen: back to the actions when logged
-  // in, otherwise to the login screen
-  document.getElementById('exchange-done').addEventListener('click', async () => {
-    endExchange();
-    await updateUI();
-  });
 
   // Suspend Device
   document.getElementById('suspend-device').addEventListener('click', () => suspendDevice());
@@ -1849,23 +1141,14 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Auto-populate from URL parameters. ?userid= is what the registration
-  // page's QR code carries: the attendee scans it and arrives with their
-  // number already in the field, having typed nothing. Enter Game then reads
+  // page's QR code carries: the user scans it and arrives with their
+  // number already in the field, having typed nothing. Log In then reads
   // the key, which holds that number, and binds this phone to it.
   const urlParams = new URLSearchParams(window.location.search);
   const urlUserId = urlParams.get('userid');
   if (urlUserId) {
     document.getElementById('username').value = urlUserId;
     localStorage.setItem('username', urlUserId);
-  }
-
-  // ?exchange= is what another attendee's P2P QR carries. The code goes to
-  // sessionStorage and comes off the address bar, so a reload lands on the
-  // same confirm screen while a used code cannot be replayed from history.
-  const urlExchange = urlParams.get('exchange');
-  if (urlExchange) {
-    setPendingExchange(urlExchange.trim().toUpperCase());
-    urlParams.delete('exchange');
   }
 
   // ?sna= is for the presenter: nomatch or unsupported plays that IDlayr
@@ -1876,12 +1159,10 @@ document.addEventListener('DOMContentLoaded', () => {
     urlParams.delete('sna');
   }
 
-  if (urlExchange || urlSna) {
+  if (urlSna) {
     const query = urlParams.toString();
     history.replaceState(null, '', location.pathname + (query ? `?${query}` : ''));
   }
-  const pendingExchange = getPendingExchange();
-  if (pendingExchange) openExchangeInvite(pendingExchange);
 
   // ?msg= — show flash message from redirect
   const urlMsg = urlParams.get('msg');
@@ -1909,9 +1190,7 @@ document.addEventListener('DOMContentLoaded', () => {
     usernameTimer = setTimeout(() => updateUI(), 800);
   });
 
-  // Still logged in from the last 36 hours? Then straight to the actions, or,
-  // from a P2P invite, to its confirm screen as the signed-in user (the
-  // confirm's step-up is the verification; a load never completes one).
+  // Still logged in from the last 36 hours? Then straight to the actions.
   (async () => {
     await restoreSession(getUsername());
     await updateUI();

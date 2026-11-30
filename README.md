@@ -44,16 +44,14 @@ Phase 1: TRUST DEVICE
   The demo then runs the simulated Silent Network Authentication check
   (sna.js) and ends on four indicators: iShield, Number Verified,
   Device Bound, Passkey. This is a one-time operation per device.
-  An attendee starts on the registration page (register.html): the laptop
-  camera reads their badge QR and the user database answers with their
-  name, phone and email. A badge the database does not know, or does not
-  answer for within six seconds, opens a short form instead (name, phone,
-  email, company), and Manually Enter User opens that form without a badge,
-  dropping any lookup still running; Register adds the attendee. Enroll FIDO Key
-  then writes the phone number onto their key as a discoverable credential
-  (key-enroll.js), and a second QR opens the demo
-  on their phone with the number already in the User ID field: Login
-  reads it back off the key, then ZSM + Passkeys+ enroll on the phone.
+  A user starts on the registration page (register.html): the operator
+  types their name, phone, email and company, and Register saves them to
+  the user database (an existing record for the phone number is updated
+  rather than duplicated). Enroll FIDO Key then writes the phone number
+  onto their key as a discoverable credential (key-enroll.js), and a QR
+  opens the demo on their phone with the number already in the User ID
+  field: Log In reads it back off the key, then ZSM + Passkeys+ enroll on
+  the phone.
 
 Phase 2: LOGIN
   User authenticates on a trusted device. The ZSM share in IndexedDB
@@ -67,29 +65,16 @@ Phase 2: LOGIN
   repeated.
 
 Phase 3: PROTECTED ACTIONS (step-up auth)
-  After login, the Actions screen shows the attendee's points balance
-  large, and the two actions (Authenticate, P2P Contact Exchange) trigger
-  a step-up authentication -- the same authenticate() call used for login,
-  but scoped to a specific action. The first time, Authenticate then adds
-  a fixed number of points (25, shown on the button) to the attendee's
-  record in the user database (PATCH /users/:id/balance via the /db
-  proxy, with partner "IDEEM" in the body, which the API requires) and
-  the balance on screen updates; after that the button shows 0 and a
-  press only steps up. View Leaderboard is a plain link to the
-  conference dashboard. View Contacts lists the attendees this user has
-  exchanged contacts with, read from the user database, with an Email me
-  the list button that opens the phone's mail app (a mailto: link with the
-  list in the body). P2P Contact Exchange opens a QR code instead. Another attendee scans
-  it, is asked to confirm sharing their contact info, verifies with their
-  passkey, and both phones then show the other person's name and phone
-  number, read from the user database by api/exchange.js. Each side's
-  passkey verification is what authorizes it. The completed exchange is
-  written to that database too (POST /exchanges, one row each way, so each
-  attendee gains the other as a contact there); the screen says whether
-  that landed and lists the attendee's contacts from it. Each side earns
-  100 points for a new contact, credited by api/exchange.js at completion;
-  exchanging again with the same person earns nothing, and the screen says
-  which it was.
+  After login, the Actions screen offers Make a Payment and Change
+  Settings. Each triggers a step-up authentication -- the same
+  authenticate() call used for login, but scoped to a specific action --
+  and says the action was approved; nothing else is sent. Under the
+  actions, a verification panel shows what the last ZSM + Passkeys+
+  ceremony proved: the passkey, the ZSM device binding, whether the
+  Ideem server validated the token (HTTP status, JWT issued), which step
+  ran it and when, and, folded away, the decoded clientData (type,
+  challenge, origin), the credential ID, the client-data hash and the
+  signature (getLastVerification in umfa.js).
 
 Phase 4: ENABLING / DISABLING DEVICE
   User can disable device with click of button. To re-enable device, user must reinsert iShield Key.
@@ -368,17 +353,17 @@ All iShield code lives in [`ishield.js`](./ishield.js).
 
 ### How iShield Fits the Flow
 
-In the demo, the attendee's iShield USB key is written at the registration page (`key-enroll.js`), and the first Enter Game on a phone reads it FIRST (a raw WebAuthn get, behind a dialog that names the four steps), then enrolls ZSM + Passkeys+ (behind a second dialog). The iShield key serves as a recovery mechanism -- if a device is "suspended" (e.g., reported compromised), the user must physically touch their iShield key to reactivate Passkeys+ login.
+In the demo, the user's iShield USB key is written at the registration page (`key-enroll.js`), and the first Log In on a phone reads it FIRST (a raw WebAuthn get, behind a dialog that names the four steps), then enrolls ZSM + Passkeys+ (behind a second dialog). The iShield key serves as a recovery mechanism -- if a device is "suspended" (e.g., reported compromised), the user must physically touch their iShield key to reactivate Passkeys+ login.
 
 ```
-First Enter Game (binding):
+First Log In (binding):
   1. webauthnAuthenticate(user) -- touch iShield USB key; its user handle must match the User ID
      (a key that does not answer offers Continue without the USB Key: the
       binding goes on and the USB Key indicator reads false)
   2. enroll(user, true)         -- register ZSM + Passkeys+
   3. verifyNumber(user)         -- the simulated carrier check (sna.js)
 
-Later Enter Game:
+Later Log In:
   1. authenticate(user, true)   -- Passkeys+, no key
 
 Suspended Login (reactivation):
@@ -558,7 +543,8 @@ Authenticates the user with ZSM and optionally Passkeys+.
   challengeData: {                  // Present when extractable
     challenge: '7a3f...',           // SHA-256 hex of clientDataJSON
     signedChallenge: '[1,42,...]'   // JSON-stringified signature
-  }
+  },
+  verification: { /* the same record getLastVerification() returns */ }
 }
 ```
 
@@ -598,6 +584,26 @@ Called automatically by `enroll()` and `authenticate()`. You generally do not ne
 
 ```javascript
 const isValid = await validateToken('alice', credential);
+```
+
+---
+
+#### `getLastVerification()`
+
+What the last successful `enroll()` or `authenticate()` proved, for display. `null` before the first one and after `resetClient()`. Nothing in it affects an outcome.
+
+```javascript
+{
+  user: 'alice',
+  operation: 'authenticate',        // or 'enroll'
+  passkey: true,                    // Passkeys+ was part of the ceremony
+  at: '2026-11-30T21:00:57.000Z',
+  credentialId: 'Q3Jl...',          // as the SDK returned it (bytes become base64url)
+  clientData: { type: 'webauthn.get', challenge: 'c2Vy...', origin: 'https://...' },  // null when it does not decode
+  challengeHash: 'b16b...',         // SHA-256 hex of the clientDataJSON value
+  signature: 'MEUC...',             // null for an enrollment
+  validation: { ok: true, status: 200, jwt: true, error: null }  // the validate-token answer
+}
 ```
 
 ---
@@ -668,7 +674,7 @@ if (result.success) {
 
 #### `webauthnIdentify()`
 
-Asks whichever iShield key is present who it is: the same open get (empty `allowCredentials`, `userVerification: 'discouraged'`, `hints: ['security-key']`) with no expected username. The identity comes back in `authenticatedUser`, the user handle the registration page wrote onto the key. `partner.html` calls this directly. Same result shapes as `webauthnAuthenticate`, minus the empty-user failure.
+Asks whichever iShield key is present who it is: the same open get (empty `allowCredentials`, `userVerification: 'discouraged'`, `hints: ['security-key']`) with no expected username. The identity comes back in `authenticatedUser`, the user handle the registration page wrote onto the key. `webauthnAuthenticate` wraps it with the expected-user check. Same result shapes as `webauthnAuthenticate`, minus the empty-user failure.
 
 ```javascript
 const result = await webauthnIdentify();
@@ -780,35 +786,24 @@ Demo-swissbit/
   sna.js               -- Simulated Silent Network Authentication (no DOM, no network)
   app.js               -- Demo UI orchestration (wires modules to DOM)
   state.js             -- Simple reactive state class (demo utility, not for production)
-  index.html           -- Single-page HTML with five screens
-  register.html/.js    -- Registration page: camera scan of the badge QR (BarcodeDetector or the
-                          vendored jsQR), lookup by confirmation number or a form, the iShield
+  index.html           -- Single-page HTML with three screens (LOGIN, SNA, ACTIONS)
+  register.html/.js    -- Registration page: a typed form saved to the user database, the iShield
                           create, then a QR into the demo with ?userid=<digits>
   key-enroll.js        -- The discoverable create that puts a phone number on an iShield key, as a
                           function for register.js (the measured options; fido-test.js defaults to them)
-  partner.html/.js     -- Partner booth: a shared password, a strip of partner tiles that hides once one
-                          is chosen, then Identify reads the User ID off an iShield key and the sponsor's
-                          preset and custom point buttons move the balance through the user API, each
-                          move tagged with the booth's name as its partner; the refreshment booths are
-                          self-service, one button that awards +50 once per key
-                          and shows the attendee's name, phone number and a QR code to the demo site
-  partners/            -- The tile logos (RSA, Swissbit, HID; google.png only for the sponsor strips)
-                          and the Twemoji ice cream, popcorn and bubbles (the oxygen bar)
-  landing.html/.css    -- Conference landing page: neon sign, a Login link, and a Leader Board button
-                          switched off until the party (a tap shows a note; the page's only script);
-                          landing.css is the hero alone
+  partners/            -- The sponsor-strip logos (Swissbit, HID, Google, RSA)
   party.css            -- The "Death to Passwords" party theme (background photo, top bar, sponsor
-                          strip, translucent card), scoped to body.party; landing.html and index.html
-  landing/             -- The entry photo, neon sign and FIDO Alliance logo
+                          strip, translucent card), scoped to body.party; index.html and register.html
+  landing/             -- The entry photo party.css uses as the page background
+  zsm_chip.png, passkeys.png -- The icons in the verification panel's header
   api/db.js            -- Vercel function: proxy to the user API (/db/*)
-  api/exchange.js      -- Vercel function: P2P Contact Exchange matchmaker (/api/exchange)
   zsm_app_config.json  -- Ideem application credentials
   build.js             -- Copies SDK files from node_modules to vendor/
   vendor/              -- Vendored SDK files (served as static assets)
   package.json         -- npm dependencies
   vercel.json          -- Vercel deployment config
   fido-test.html/.js   -- Raw WebAuthn test page for hardware keys (create/get options, result checks)
-  dev-server.mjs       -- Local server: static files, /db proxy, /api/exchange, test-page result log
+  dev-server.mjs       -- Local server: static files, /db proxy, test-page result log
   docs/                -- iShield test findings (ishield-pinless-discoverable.md), the user
                           API's measured behaviour (user-api.md) and its Postman collection
 ```

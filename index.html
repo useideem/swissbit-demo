@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>FIDO Key + ZSM | Hardware WebAuthn Demo</title>
   <link rel="stylesheet" href="./style.css">
-  <!-- The party theme (landing.html's look) layered over the demo's styles -->
+  <!-- The party theme layered over the demo's styles -->
   <link rel="stylesheet" href="./party.css">
   <script type="importmap">
   {
@@ -18,10 +18,10 @@
 </head>
 <body class="party">
 
-  <!-- Top bar and sponsor strip, as on landing.html (party.css) -->
+  <!-- Top bar and sponsor strip (party.css) -->
   <div class="topbar">
     <div class="container">
-      <a class="brand" href="./landing.html">Authenticate 2026 • Death to Passwords</a>
+      <a class="brand" href="./index.html">Authenticate 2026 • Death to Passwords</a>
     </div>
   </div>
   <section class="sponsors" aria-label="Partners and sponsors">
@@ -57,78 +57,53 @@
              data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other">
     </div>
 
-    <!-- LOGIN screen — logged out. Enter Game reads the device: a bound one
+    <!-- LOGIN screen — logged out. Log In reads the device: a bound one
          logs in on the passkey alone; an unbound one is walked through the
          four steps the guide dialog below names. -->
     <div class="screen active" id="LOGIN">
-      <button id="login-btn" class="btn btn-primary" disabled>Enter Game</button>
+      <button id="login-btn" class="btn btn-primary" disabled>Log In</button>
     </div>
 
-    <!-- ACTIONS screen — logged in. The balance is the hero: the points the
-         booths credit and Authenticate adds to. View Contacts opens the
-         CONTACTS screen below, no step-up. View Leaderboard is a plain link
-         to the owner's dashboard (every user in the same database, by
-         balance), opened in a new tab so the game session here survives. -->
+    <!-- ACTIONS screen — logged in. Each action runs the Passkeys+ step-up
+         (PROTECTED_ACTIONS in app.js). Under them, the verification panel:
+         what the last ZSM + Passkeys+ ceremony proved and whether the server
+         validated its token (renderVerification in app.js). -->
     <div class="screen" id="ACTIONS">
       <div id="default-actions">
-        <div id="balance-display" class="balance-card" hidden>
-          <span class="balance-label">Balance</span>
-          <b id="balance-value" class="balance-value">--</b>
-        </div>
         <div class="action-grid">
-          <button class="btn btn-action" data-action="authenticate">Authenticate<span class="btn-points"></span></button>
-          <button class="btn btn-action" data-action="p2p-contact-exchange">P2P Contact Exchange<span class="btn-points"></span></button>
-          <button class="btn btn-action" id="view-contacts-btn" type="button">View Contacts</button>
-          <a class="btn btn-action" href="https://sbit.authconcepts.com:3099/dashboard.html" target="_blank" rel="noopener">View Leaderboard</a>
+          <button class="btn btn-action" data-action="make-payment">Make a Payment</button>
+          <button class="btn btn-action" data-action="change-settings">Change Settings</button>
         </div>
 
         <div id="action-status" class="flash" role="status" aria-live="polite"></div>
       </div>
 
       <button id="logout-btn" class="btn btn-secondary">Log Out</button>
-    </div>
 
-    <!-- EXCHANGE screen — P2P Contact Exchange. The same screen serves both
-         sides: the initiator shows a QR and waits; the responder arrives via
-         ?exchange=<code>, is asked to confirm, verifies with their passkey,
-         and sees the result here. -->
-    <div class="screen" id="EXCHANGE">
-      <p class="exchange-title" id="exchange-title"></p>
-      <div class="exchange-qr" id="exchange-qr-section" hidden>
-        <div class="exchange-qr-code" id="exchange-qr" role="img"
-             aria-label="QR code the other person scans to exchange contacts"></div>
-      </div>
-      <div id="exchange-status" class="flash" role="status" aria-live="polite"></div>
-      <div class="contact-card" id="exchange-card" hidden>
-        <img id="exchange-photo" class="contact-photo" alt="" hidden>
-        <div class="contact-name" id="exchange-name"></div>
-        <div class="contact-phone" id="exchange-phone"></div>
-        <div class="contact-id" id="exchange-userid"></div>
-      </div>
-      <!-- Whether the exchange reached the user database, what this side
-           earned for the contact, then this attendee's contacts from it
-           (renderContacts, once complete) -->
-      <p class="exchange-saved" id="exchange-saved" hidden></p>
-      <p class="exchange-saved" id="exchange-points" hidden></p>
-      <div class="exchange-contacts" id="exchange-contacts" hidden>
-        <p class="exchange-contacts-title">Your contacts</p>
-        <ul class="contact-list" id="exchange-contact-list"></ul>
-      </div>
-      <p class="exchange-note" id="exchange-note" hidden></p>
-      <button id="exchange-confirm" class="btn btn-primary" hidden>Confirm sharing contact info</button>
-      <button id="exchange-done" class="btn btn-primary">Done</button>
-    </div>
-
-    <!-- CONTACTS screen — the attendees this user has exchanged contacts
-         with (P2P Contact Exchange), read from the user database, and an
-         "Email me the list" link that hands them to the phone's mail app
-         through mailto: (openContacts / contactsMailto in app.js). -->
-    <div class="screen" id="CONTACTS">
-      <p class="exchange-title">Your contacts</p>
-      <p id="contacts-status" class="contacts-status"></p>
-      <ul class="contact-list" id="contacts-list" hidden></ul>
-      <a id="contacts-email" class="btn btn-primary" href="#" hidden>Email me the list</a>
-      <button id="contacts-back" class="btn btn-secondary" type="button">Back</button>
+      <section class="verify-panel" id="verification" aria-labelledby="verify-title">
+        <div class="verify-header">
+          <p class="verify-title" id="verify-title">ZSM + Passkey verification</p>
+          <img src="./zsm_chip.png" alt="" class="verify-icon">
+          <img src="./passkeys.png" alt="" class="verify-icon">
+        </div>
+        <dl class="verify-rows">
+          <div class="verify-row" id="verify-passkey"><dt>Passkey</dt><dd></dd></div>
+          <div class="verify-row" id="verify-binding"><dt>ZSM device binding</dt><dd></dd></div>
+          <div class="verify-row" id="verify-server"><dt>Server validation</dt><dd></dd></div>
+          <div class="verify-row" id="verify-last"><dt>Last verified</dt><dd></dd></div>
+        </dl>
+        <details class="verify-details" id="verify-details" hidden>
+          <summary>Challenge details</summary>
+          <dl class="verify-rows verify-mono">
+            <div class="verify-row" id="verify-type"><dt>Type</dt><dd></dd></div>
+            <div class="verify-row" id="verify-challenge"><dt>Challenge</dt><dd></dd></div>
+            <div class="verify-row" id="verify-origin"><dt>Origin</dt><dd></dd></div>
+            <div class="verify-row" id="verify-credential"><dt>Credential ID</dt><dd></dd></div>
+            <div class="verify-row" id="verify-hash"><dt>Client data SHA-256</dt><dd></dd></div>
+            <div class="verify-row" id="verify-signature"><dt>Signature</dt><dd></dd></div>
+          </dl>
+        </details>
+      </section>
     </div>
 
     <!-- SNA screen — simulated Silent Network Authentication, run once per
@@ -181,7 +156,7 @@
     </div>
   </div>
 
-  <!-- Guide dialog: what Enter Game is about to do on a phone that is not
+  <!-- Guide dialog: what Log In is about to do on a phone that is not
        bound yet, and the handoff from the USB key to the passkey. One
        button; its tap is also the user gesture the WebAuthn prompt that
        follows needs. app.js fills it from ONBOARDING_GUIDE and PASSKEY_GUIDE.
