@@ -3,10 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>FIDO Key + ZSM | Hardware WebAuthn Demo</title>
+  <title>Secure Login | Swissbit &times; Ideem</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Host+Grotesk:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="./style.css">
-  <!-- The party theme layered over the demo's styles -->
-  <link rel="stylesheet" href="./party.css">
+  <!-- The event theme (after gitex.com) layered over the shared styles -->
+  <link rel="stylesheet" href="./theme.css">
   <script type="importmap">
   {
     "imports": {
@@ -16,22 +19,23 @@
   }
   </script>
 </head>
-<body class="party">
+<body class="theme">
 
-  <!-- Top bar and sponsor strip (party.css) -->
-  <div class="topbar">
-    <div class="container">
-      <a class="brand" href="./index.html">Authenticate 2026 • Death to Passwords</a>
+  <!-- Header: the Swissbit and Ideem logos over the signature gradient (theme.css) -->
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="site-brand" href="./index.html">
+        <img src="./partners/swissbit.png" alt="Swissbit" class="brand-swissbit">
+        <span class="brand-x" aria-hidden="true">&times;</span>
+        <img src="./ideem-logo.png" alt="Ideem" class="brand-ideem">
+      </a>
     </div>
-  </div>
-  <section class="sponsors" aria-label="Partners and sponsors">
-    <div class="sponsor-track">
-      <img src="./partners/swissbit.png" alt="Swissbit" class="logo-swissbit">
-      <img src="./partners/hid.png" alt="HID" class="logo-hid">
-      <img src="./partners/google.png" alt="Google" class="logo-google">
-      <img src="./partners/rsa.png" alt="RSA" class="logo-rsa">
-      <img src="./ideem-logo.png" alt="Ideem" class="logo-ideem">
-    </div>
+  </header>
+  <div class="site-rule" aria-hidden="true"></div>
+
+  <section class="hero">
+    <p class="hero-eyebrow">FIDO Key &middot; Passkey &middot; ZSM</p>
+    <h1 class="hero-title">Secure Login</h1>
   </section>
 
   <!-- The demo: header, card and footer, centred as style.css lays them out -->
@@ -125,7 +129,7 @@
         <li class="sna-indicator" id="sna-ind-device"><span class="sna-indicator-mark"></span><span class="sna-indicator-label">Cryptographic Device Binding</span><span class="sna-indicator-state" id="sna-ind-device-state"></span></li>
         <li class="sna-indicator" id="sna-ind-passkey"><span class="sna-indicator-mark"></span><span class="sna-indicator-label">Passkey Enrolled</span><span class="sna-indicator-state" id="sna-ind-passkey-state"></span></li>
       </ul>
-      <p class="sna-note">Simulated Silent Network Authentication with IDlayr's secure SNA.</p>
+      <p class="sna-note">Simulated Silent Network Authentication.</p>
       <button id="sna-verify" class="btn btn-primary">Verify my number</button>
       <button id="sna-continue" class="btn btn-primary" hidden>Continue</button>
     </div>

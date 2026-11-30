@@ -791,10 +791,9 @@ Demo-swissbit/
                           create, then a QR into the demo with ?userid=<digits>
   key-enroll.js        -- The discoverable create that puts a phone number on an iShield key, as a
                           function for register.js (the measured options; fido-test.js defaults to them)
-  partners/            -- The sponsor-strip logos (Swissbit, HID, Google, RSA)
-  party.css            -- The "Death to Passwords" party theme (background photo, top bar, sponsor
-                          strip, translucent card), scoped to body.party; index.html and register.html
-  landing/             -- The entry photo party.css uses as the page background
+  partners/swissbit.png, ideem-logo.png -- The two logos in each page's header
+  theme.css            -- The event look, after gitex.com (Host Grotesk and Bricolage Grotesque, a
+                          gradient hero band, pill buttons), scoped to body.theme; index.html and register.html
   zsm_chip.png, passkeys.png -- The icons in the verification panel's header
   api/db.js            -- Vercel function: proxy to the user API (/db/*)
   zsm_app_config.json  -- Ideem application credentials

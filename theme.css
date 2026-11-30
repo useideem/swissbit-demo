@@ -1,0 +1,406 @@
+/* theme.css -- the event look, after the GITEX GLOBAL site (gitex.com):
+ * Host Grotesk for text and Bricolage Grotesque for display type (both
+ * from Google Fonts, linked in each page's head), a light ground with faint
+ * blue and orange glows, a white header carrying the Swissbit and Ideem
+ * logos over the blue-to-orange signature gradient, a gradient hero band
+ * with a slanted lower edge, a white card with soft rounded corners, and
+ * pill buttons in orange and blue. Everything is scoped to body.theme and
+ * loads after style.css; the variables below re-colour style.css itself.
+ * Replaced party.css (the Authenticate 2026 party look) on 2026-11-30. */
+
+body.theme {
+  --gx-orange: #ff4b00;
+  --gx-orange-hover: #e24300;
+  --gx-orange-text: #c2410c;   /* orange for small text: 5:1 on white */
+  --gx-blue: #0649f8;
+  --gx-blue-hover: #0538c4;
+  --gx-ink: #11142a;
+  --gx-tint: #eef2ff;          /* the pale blue of GITEX's step cards */
+  --gx-signature: linear-gradient(90deg, #0800ff 0%, #79008a 45%, #c00055 70%, #f12f24 100%);
+  --gx-band: linear-gradient(120deg, #0a47ff 0%, #762e8e 50%, #ff4800 100%);
+  --gx-display: 'Bricolage Grotesque', 'Host Grotesk', system-ui, sans-serif;
+
+  /* style.css's own variables, re-coloured */
+  --color-primary: var(--gx-ink);
+  --color-primary-light: #23284a;
+  --color-primary-muted: #4a5068;
+  --color-accent: var(--gx-blue);
+  --color-accent-light: #3b6dff;
+  --color-accent-bg: rgba(6, 73, 248, 0.12);
+  --color-bg: #f4f6fb;
+  --color-bg-warm: #f6f8fd;
+  --color-text: #1d2035;
+  --color-text-secondary: #5b6178;
+  --color-text-tertiary: #8a90a6;
+  --color-border: #e3e7f0;
+  --color-border-strong: #cbd2e1;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 22px;
+  --shadow-card: 0 2px 6px rgba(17, 20, 42, 0.04), 0 18px 48px rgba(17, 20, 42, 0.10);
+
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  display: block;
+  font-family: 'Host Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--color-text);
+  background:
+    radial-gradient(at 88% 8%, rgba(6, 73, 248, 0.08) 0%, rgba(6, 73, 248, 0) 38%),
+    radial-gradient(at 6% 62%, rgba(255, 75, 0, 0.07) 0%, rgba(255, 75, 0, 0) 42%),
+    linear-gradient(135deg, #fafafa, #ffffff 55%, #f4f9fc);
+  background-attachment: fixed;
+}
+
+/* ----- Header: the two logos, then the signature gradient as a rule ----- */
+
+.theme .site-header {
+  background: #fff;
+}
+
+.theme .site-header-inner {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 14px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.theme .site-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  text-decoration: none;
+}
+
+.theme .site-brand img {
+  display: block;
+  width: auto;
+  object-fit: contain;
+}
+
+.theme .brand-swissbit { height: 34px; }
+.theme .brand-ideem    { height: 22px; }
+
+.theme .brand-x {
+  font-family: var(--gx-display);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--color-text-tertiary);
+}
+
+.theme .site-rule {
+  height: 4px;
+  background: var(--gx-signature);
+}
+
+/* ----- Hero band: gradient, display type, a slanted lower edge ----- */
+
+.theme .hero {
+  background: var(--gx-band);
+  color: #fff;
+  text-align: center;
+  padding: 34px 20px 72px;
+  clip-path: polygon(0 0, 100% 0, 100% 78%, 0 100%);
+}
+
+.theme .hero-eyebrow {
+  margin: 0 0 10px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.theme .hero-title {
+  margin: 0;
+  font-family: var(--gx-display);
+  font-size: clamp(1.75rem, 7vw, 2.75rem);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.01em;
+  text-transform: uppercase;
+}
+
+/* ----- The page column; the card rides up over the band's edge ----- */
+
+.theme .page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  padding: 0 16px 32px;
+  margin-top: -44px;
+  position: relative;
+}
+
+.theme .card {
+  border: none;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+/* ----- Labels: GITEX's small orange capitals ----- */
+
+.theme .username-row label,
+.theme .ft-section-title,
+.theme .verify-title {
+  font-family: 'Host Grotesk', system-ui, sans-serif;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gx-orange-text);
+}
+
+.theme .ft-label,
+.theme .rg-detail dt,
+.theme .verify-row dt {
+  color: var(--color-primary-muted);
+}
+
+/* ----- Inputs ----- */
+
+/* Form controls do not inherit the page's font on their own */
+.theme input,
+.theme button,
+.theme select,
+.theme textarea {
+  font-family: inherit;
+}
+
+.theme #username,
+.theme .ft-input {
+  border-radius: var(--radius-sm);
+  border-color: var(--color-border-strong);
+}
+
+.theme #username:focus,
+.theme .ft-input:focus {
+  border-color: var(--gx-blue);
+  box-shadow: 0 0 0 4px var(--color-accent-bg);
+}
+
+.theme #username[readonly] {
+  background: var(--gx-tint);
+  color: var(--gx-ink);
+  font-weight: 700;
+}
+
+/* ----- Buttons: pills, capitals, orange first and blue second ----- */
+
+.theme .btn {
+  font-family: 'Host Grotesk', system-ui, sans-serif;
+}
+
+.theme .btn-primary,
+.theme .btn-secondary {
+  border-radius: 999px;
+  padding: 15px 22px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.theme .btn-primary {
+  background: var(--gx-orange);
+}
+
+.theme .btn-primary:hover:not(:disabled) {
+  background: var(--gx-orange-hover);
+  box-shadow: 0 8px 20px rgba(255, 75, 0, 0.28);
+}
+
+.theme .btn-secondary {
+  background: var(--gx-blue);
+}
+
+.theme .btn-secondary:hover {
+  background: var(--gx-blue-hover);
+  box-shadow: 0 8px 20px rgba(6, 73, 248, 0.25);
+}
+
+.theme .btn:focus-visible {
+  outline: 3px solid var(--gx-blue);
+  outline-offset: 3px;
+}
+
+/* The protected actions: GITEX's pale-blue step cards */
+.theme .btn-action {
+  min-height: 84px;
+  background: var(--gx-tint);
+  color: var(--gx-blue);
+  border: none;
+  border-radius: 18px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: none;
+}
+
+.theme .btn-action:hover {
+  background: var(--gx-blue);
+  color: #fff;
+  box-shadow: 0 10px 24px rgba(6, 73, 248, 0.25);
+}
+
+.theme .btn-action.loading::after {
+  border-color: rgba(6, 73, 248, 0.25);
+  border-top-color: var(--gx-blue);
+}
+
+/* ----- Flash messages and pills ----- */
+
+.theme .flash,
+.theme #action-status {
+  border-radius: 12px;
+}
+
+.theme .flash.info {
+  background: var(--gx-tint);
+  color: var(--gx-blue);
+  border-color: var(--gx-blue);
+}
+
+.theme .pill {
+  background: #fff;
+  border-color: var(--color-border);
+}
+
+/* ----- The verification panel ----- */
+
+.theme .verify-panel {
+  background: var(--gx-tint);
+  border: none;
+  border-radius: 18px;
+  padding: 16px;
+}
+
+.theme .verify-details {
+  border-top-color: rgba(6, 73, 248, 0.15);
+}
+
+.theme .verify-details summary {
+  color: var(--gx-blue);
+}
+
+/* ----- The number check ----- */
+
+.theme .sna-title {
+  font-family: var(--gx-display);
+  font-size: 1.125rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--gx-ink);
+}
+
+.theme .sna-number {
+  background: var(--gx-tint);
+  border: none;
+}
+
+.theme .sna-indicator {
+  border-radius: 14px;
+}
+
+/* ----- Dialogs: the GITEX popup -- heavy title, numbered step cards ----- */
+
+.theme .popup-overlay {
+  background: rgba(17, 20, 42, 0.55);
+}
+
+.theme .popup-card {
+  border: none;
+  border-radius: 26px;
+  box-shadow: 0 24px 64px rgba(17, 20, 42, 0.28);
+}
+
+.theme .popup-title {
+  font-family: var(--gx-display);
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1.08;
+  text-transform: uppercase;
+  color: var(--gx-ink);
+  margin-bottom: 14px;
+}
+
+.theme .popup-lead {
+  color: var(--color-text-secondary);
+}
+
+.theme .popup-steps {
+  list-style: none;
+  counter-reset: gx-step;
+  padding: 0;
+  margin: 14px 0 20px;
+  display: grid;
+  gap: 10px;
+}
+
+.theme .popup-steps li {
+  counter-increment: gx-step;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  background: var(--gx-tint);
+  border-radius: 16px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--gx-ink);
+}
+
+.theme .popup-steps li::before {
+  content: counter(gx-step);
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--gx-blue);
+  color: #fff;
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.theme .popup-note {
+  font-family: var(--gx-display);
+  font-size: 1.125rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--gx-blue);
+}
+
+.theme .popup-buttons .btn {
+  border-radius: 999px;
+}
+
+/* ----- Footer ----- */
+
+.theme .footer a {
+  color: var(--gx-blue);
+  font-weight: 600;
+}
+
+/* ----- Phones ----- */
+
+@media (max-width: 600px) {
+  .theme .brand-swissbit { height: 28px; }
+  .theme .brand-ideem    { height: 18px; }
+
+  .theme .hero {
+    padding: 26px 16px 64px;
+  }
+
+  .theme .page {
+    margin-top: -40px;
+    padding: 0 12px 28px;
+  }
+}
