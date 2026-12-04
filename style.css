@@ -199,6 +199,19 @@ body {
   animation: fadeInScreen 0.25s ease-out;
 }
 
+/* Under Log In: the link to the registration page */
+.login-register {
+  margin: 14px 0 0;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+}
+
+.login-register a {
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
 /* ===== Buttons ===== */
 
 .btn {
