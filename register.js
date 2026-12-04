@@ -263,6 +263,15 @@ async function registerAttendee() {
   showAttendee(record, note);
 }
 
+/**
+ * Points the footer's Login link at the demo with this number in the User ID
+ * box (app.js reads ?userid= on load), or at the bare page when there is none.
+ * Relative, so it stays on this origin, where the key was just written.
+ */
+function setLoginLink(phone) {
+  $('login-link').href = phone ? `./index.html?userid=${encodeURIComponent(phone)}` : './index.html';
+}
+
 /** Fills the details section and, when the record has a number, offers the key step. */
 function showAttendee(record, note = '') {
   $('attendee-name').textContent = attendeeName(record);
@@ -273,6 +282,7 @@ function showAttendee(record, note = '') {
   $('again-section').hidden = false;
 
   const phone = normalizePhone(record.phone);
+  setLoginLink(phone);
   if (!phone) {
     note = 'This record has no phone number, so there is nothing to put on a key. Register the user again with one.';
   }
@@ -372,6 +382,7 @@ async function showQr(phone) {
 /** Back to an empty form, ready for the next user. */
 function resetPage() {
   currentAttendee = null;
+  setLoginLink(null);
   clearFlash();
   $('register-form').reset();
   $('form-section').hidden = false;
