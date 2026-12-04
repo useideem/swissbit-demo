@@ -418,11 +418,14 @@ const SNA_FAILURE_MESSAGES = {
 
 /**
  * The indicator rows, in order, with what each reads when lit and when not:
- * true/false, as the status pills, except that a missing key marker is
- * 'unknown' (the marker is per device, so its absence proves nothing).
+ * true/false, as the status pills. The USB Key row also reads 'unknown' when
+ * this device never wrote a key marker (the marker is per device, so its
+ * absence proves nothing), and false when the marker says the key did not
+ * vouch here: skipped, or stood in for by the passkey (since 2026-12-04;
+ * before, it read 'unknown' for both while the pill already said false).
  */
 const SNA_INDICATORS = [
-  { id: 'ishield', on: 'true', off: 'unknown' },
+  { id: 'ishield', on: 'true', off: 'false', unknown: 'unknown' },
   { id: 'number', on: 'true', off: 'false' },
   { id: 'device', on: 'true', off: 'false' },
   { id: 'passkey', on: 'true', off: 'false' }
@@ -582,18 +585,27 @@ function localMarkerStates(user) {
   };
 }
 
-/** What the four indicators read for this user on this device. */
+/**
+ * What the four indicators read for this user on this device. The key is
+ * true, false, or null for no marker at all, as the USB Key pill reads it.
+ */
 async function snaIndicatorStates(user) {
   const { hasZSM, hasPasskey } = await enrollmentStates(user);
-  const { keyHere, numberHere } = localMarkerStates(user);
-  return { ishield: keyHere, number: numberHere, device: hasZSM, passkey: hasPasskey };
+  const { keyMarker, keyHere, numberHere } = localMarkerStates(user);
+  return {
+    ishield: keyHere ? true : keyMarker ? false : null,
+    number: numberHere,
+    device: hasZSM,
+    passkey: hasPasskey
+  };
 }
 
 function renderSnaIndicators(states) {
-  for (const { id, on, off } of SNA_INDICATORS) {
+  for (const { id, on, off, unknown } of SNA_INDICATORS) {
     const lit = states[id] === true;
     document.getElementById(`sna-ind-${id}`).className = 'sna-indicator ' + (lit ? 'on' : 'off');
-    document.getElementById(`sna-ind-${id}-state`).textContent = lit ? on : off;
+    document.getElementById(`sna-ind-${id}-state`).textContent =
+      lit ? on : (unknown && states[id] == null) ? unknown : off;
   }
 }
 
