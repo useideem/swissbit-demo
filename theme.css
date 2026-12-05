@@ -1,8 +1,8 @@
 /* theme.css -- the event look, after the GITEX GLOBAL site (gitex.com):
  * Host Grotesk for text and Bricolage Grotesque for display type (both
  * from Google Fonts, linked in each page's head), the light ground of
- * gitex.com's hero with an abstract colour ring in its top corner, the
- * Swissbit and Ideem logos on that ground, a heavy condensed headline whose
+ * gitex.com's hero, the GITEX GLOBAL lockup with the show's dates and
+ * venue, the Swissbit and Ideem logos under it, a heavy condensed headline whose
  * second line is led by a black rule, a black tilted ribbon, white cards
  * capped with the blue-to-orange signature gradient as the GITEX PLUS popup
  * is, pill buttons in orange and blue, and the pale-blue step cards and
@@ -47,10 +47,6 @@ body.theme {
   --radius-lg: 22px;
   --shadow-card: 0 2px 6px rgba(17, 20, 42, 0.04), 0 18px 48px rgba(17, 20, 42, 0.10);
 
-  /* A stacking context, so the colour ring below sits over the ground and
-     under everything else */
-  position: relative;
-  z-index: 0;
   margin: 0;
   padding: 0;
   min-height: 100vh;
@@ -69,39 +65,7 @@ body.theme.theme-wide {
   --gx-column: 520px;
 }
 
-/* The colour ring in the top corner: an abstract nod to the swirl on
-   gitex.com's hero, drawn as a conic gradient masked to a ring. The box
-   stays inside the viewport, so nothing scrolls sideways. On a phone or a
-   tablet its centre sits just past the right edge, so only an arc shows,
-   clear of the logos and the headline; on a wide screen the whole ring
-   sits in the corner beside the column. */
-body.theme::before {
-  --ring-at: calc(100% + 30px) 70px;
-  content: '';
-  position: absolute;
-  z-index: -1;
-  top: 0;
-  right: 0;
-  width: min(100%, 560px);
-  height: 420px;
-  pointer-events: none;
-  /* From the bottom round the left to the top, the half a phone shows:
-     blue, violet, magenta, red, orange; the hidden half runs back to blue */
-  background: conic-gradient(from 180deg at var(--ring-at),
-    #0649f8 0%, #19b5ff 10%, #4b1fd6 22%, #a0007a 32%, #e0102f 41%, #ff4b00 50%,
-    #ffb300 70%, #0649f8 100%);
-  -webkit-mask: radial-gradient(circle at var(--ring-at), transparent 0 92px, #000 104px 148px, transparent 162px);
-  mask: radial-gradient(circle at var(--ring-at), transparent 0 92px, #000 104px 148px, transparent 162px);
-  opacity: 0.85;
-}
-
-@media (min-width: 1100px) {
-  body.theme::before {
-    --ring-at: 74% 22%;
-  }
-}
-
-/* ----- Header: the two logos on the hero's ground ----- */
+/* ----- Header: the GITEX GLOBAL lockup, then the two logos ----- */
 
 .theme .site-header {
   background: transparent;
@@ -113,7 +77,17 @@ body.theme::before {
   margin: 0 auto;
   padding: 18px var(--gx-gutter) 0;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+/* The lockup is one image: the GITEX GLOBAL logo with the show's dates and
+   venue beside it, as gitex.com's header carries it (5:1) */
+.theme .brand-event {
+  display: block;
+  width: min(100%, 400px);
+  height: auto;
 }
 
 .theme .site-brand {
@@ -146,7 +120,7 @@ body.theme::before {
   box-sizing: border-box;
   max-width: calc(var(--gx-column) + 2 * var(--gx-gutter));
   margin: 0 auto;
-  padding: 26px var(--gx-gutter) 30px;
+  padding: 20px var(--gx-gutter) 28px;
   text-align: left;
   color: #212529;
 }
@@ -156,7 +130,7 @@ body.theme::before {
 .theme .hero-title {
   margin: 0;
   font-family: var(--gx-display);
-  font-size: clamp(3rem, 15vw, 4.5rem);
+  font-size: clamp(2.5rem, 12vw, 3.75rem);
   font-stretch: 75%;
   font-weight: 700;
   line-height: 0.92;

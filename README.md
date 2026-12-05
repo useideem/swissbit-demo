@@ -791,6 +791,7 @@ Demo-swissbit/
                           create, then a QR into the demo with ?userid=<digits>
   key-enroll.js        -- The discoverable create that puts a phone number on an iShield key, as a
                           function for register.js (the measured options; fido-test.js defaults to them)
+  partners/gitex-global.png -- The GITEX GLOBAL lockup (logo, dates, venue) atop each page
   partners/swissbit.png, ideem-logo.png -- The two logos in each page's header
   theme.css            -- The event look, after gitex.com (Host Grotesk and Bricolage Grotesque, a light
                           hero with a condensed headline and a tilted ribbon, pill buttons), scoped to
