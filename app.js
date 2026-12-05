@@ -209,6 +209,22 @@ const KEY_VERIFIED_GUIDE = {
 };
 
 /**
+ * The same two dialogs for a number whose passkey Ideem's server already
+ * holds (since 2026-12-04: the first Log In after Reset Device, which
+ * replays the key and the number check). The SDK verifies that passkey
+ * and binds this device to it rather than creating a second one.
+ */
+const REBIND_ONBOARDING_GUIDE = {
+  ...ONBOARDING_GUIDE,
+  steps: ONBOARDING_GUIDE.steps.map((s) => s === 'Create a mobile device Passkey' ? 'Verify your mobile device Passkey' : s)
+};
+
+const REBIND_KEY_VERIFIED_GUIDE = {
+  ...KEY_VERIFIED_GUIDE,
+  lead: "Now let's verify your mobile device Passkey"
+};
+
+/**
  * The key did not answer (since 2026-10-19, the owner's request for the
  * conference: a password manager stepping in front of the security-key
  * prompt and answering with a passkey, a cancelled sheet, or a key that
@@ -722,8 +738,13 @@ async function updateUI() {
 // of the guide, one SDK call), the local key marker, the number check (step
 // 4), then the actions screen.
 // ---------------------------------------------------------------------------
-async function bindDevice(user, { keySkipped = false, keyError = '' } = {}) {
-  showFlash('flash-status', 'Creating your passkey and binding this device...', 'success');
+async function bindDevice(user, { keySkipped = false, keyError = '', serverPasskey = false } = {}) {
+  // With a passkey already on Ideem's server (the first Log In after Reset
+  // Device), the same enroll verifies that passkey and binds this device to
+  // it; it creates one only when there is none
+  showFlash('flash-status', serverPasskey
+    ? 'Verifying your passkey and binding this device...'
+    : 'Creating your passkey and binding this device...', 'success');
   await initializeZSMClient(user);
   const enrollResult = await enroll(user, true);
   if (!enrollResult || enrollResult === false || enrollResult instanceof Error) {
@@ -738,6 +759,8 @@ async function bindDevice(user, { keySkipped = false, keyError = '' } = {}) {
   localStorage.setItem(ENROLLMENT_MARKER_PREFIX + user, JSON.stringify(keySkipped
     ? { boundWithoutKey: true, keyError, createdAt: new Date().toISOString() }
     : { boundFromRemote: true, createdAt: new Date().toISOString() }));
+  // The device is bound again, so a reset has been replayed in full
+  clearDeviceReset();
 
   // The simulated SNA number check, ending on the four indicators
   if (!(await ensureNumberVerified(user))) {
@@ -755,8 +778,9 @@ async function bindDevice(user, { keySkipped = false, keyError = '' } = {}) {
 // ---------------------------------------------------------------------------
 // bindWithPasskey — a browser storage area that holds no binding for a User
 // ID whose passkey Ideem's server already knows: a private tab, another
-// browser on the phone, a second device on the same keychain, or this phone
-// after Reset Device. The passkey proves the person the way the key did the
+// browser on the phone, or a second device on the same keychain. This phone
+// after Reset Device was one of them until 2026-12-04; it now replays the
+// key and the number check instead (login, purgeStorage). The passkey proves the person the way the key did the
 // first time (since 2026-10-18): the SDK's enroll, handed the server's
 // challenge for that passkey, authenticates it and rebuilds the ZSM share
 // here. Enrolled in the SDK's "required" mode on purpose: in "preferred"
@@ -802,8 +826,10 @@ async function bindWithPasskey(user) {
 // credential for the typed User ID and is not suspended goes straight to the
 // Passkeys+ authenticate: no key, no dialog. A device with no credential for
 // it, but a passkey for it on the server, is rebound by that passkey: no key,
-// no dialog, no second carrier check. A device with no credential and no
-// passkey is walked through the four steps: the guide dialog names them and its
+// no dialog, no second carrier check; except on the first Log In after Reset
+// Device, which walks the four steps below as a new user does, with the
+// passkey verified rather than created (since 2026-12-04). A device with no
+// credential and no passkey is walked through the four steps: the guide dialog names them and its
 // Start runs the open get (the tap is the user gesture the prompt needs); the
 // User ID the key hands back has to be the one in the box (reconcileUserId: a
 // different person stops the flow, a different spelling of the same number is
@@ -881,17 +907,20 @@ async function login(btn = document.getElementById('login-btn')) {
     }
 
     // No binding here, but a passkey for this User ID on the server (a
-    // private tab, another browser, a second device, this phone after Reset
-    // Device): the passkey alone rebinds it. A declined or absent passkey
-    // carries on to the key below.
-    if (!hasLocalZSM && !suspended && hasServerPasskey) {
+    // private tab, another browser, a second device): the passkey alone
+    // rebinds it. A declined or absent passkey carries on to the key below.
+    // Not after Reset Device (since 2026-12-04, the owner's rule): a reset
+    // phone goes through the key and the number check again, as a new user
+    // does, and only the passkey step differs (verified, not created).
+    if (!hasLocalZSM && !suspended && hasServerPasskey && !wasDeviceReset()) {
       if (await bindWithPasskey(user)) return;
     }
 
     // Step 2: a device with nothing for this User ID sees the guide first:
     // the four steps, and Start, whose tap is what the key prompt needs.
+    // With a passkey already on the server, the passkey step reads Verify.
     if (!hasLocalZSM) {
-      if (await showGuide(ONBOARDING_GUIDE) !== 'ok') return;
+      if (await showGuide(hasServerPasskey ? REBIND_ONBOARDING_GUIDE : ONBOARDING_GUIDE) !== 'ok') return;
     }
 
     // Step 3: the key. A discoverable get, so whichever key is present
@@ -927,7 +956,7 @@ async function login(btn = document.getElementById('login-btn')) {
       // No key, so no identity to reconcile: the typed User ID stands, and
       // the binding records that the key was skipped
       showFlash('flash-status', 'Continuing without the USB key...', 'success');
-      await bindDevice(user, { keySkipped: true, keyError: ishieldResult.error?.name || 'failed' });
+      await bindDevice(user, { keySkipped: true, keyError: ishieldResult.error?.name || 'failed', serverPasskey: hasServerPasskey });
       return;
     }
     // Step 4: the User ID on screen has to be the credential the key holds.
@@ -944,8 +973,8 @@ async function login(btn = document.getElementById('login-btn')) {
     // An unbound device: say the key is verified, hand over to the passkey,
     // then bind (ZSM + Passkeys+)
     if (!hasLocalZSM) {
-      if (await showGuide(KEY_VERIFIED_GUIDE) !== 'ok') return;
-      await bindDevice(user);
+      if (await showGuide(hasServerPasskey ? REBIND_KEY_VERIFIED_GUIDE : KEY_VERIFIED_GUIDE) !== 'ok') return;
+      await bindDevice(user, { serverPasskey: hasServerPasskey });
       return;
     }
 
@@ -1068,15 +1097,34 @@ async function restoreSession(user) {
 
 // ---------------------------------------------------------------------------
 // purgeStorage — Reset Device: everything this device holds goes, except the
-// User ID, and the page reloads on its bare path so a ?userid= from the
-// registration QR is not read again. It comes back on LOGIN with the User
-// ID editable, as it always is before a login.
+// User ID and a marker saying the reset happened, and the page reloads on its
+// bare path so a ?userid= from the registration QR is not read again. It
+// comes back on LOGIN with the User ID editable, as it always is before a
+// login.
+//
+// The marker (since 2026-12-04, the owner's rule) is what tells a reset
+// phone from a private tab, whose storage is just as empty: the first Log In
+// after a reset replays the key and the number check, as a new user's does,
+// and verifies the passkey Ideem's server still holds instead of creating
+// another, where a private tab is rebound by the passkey alone. bindDevice
+// clears it once the device is bound again.
 // ---------------------------------------------------------------------------
+const DEVICE_RESET_KEY = 'device_reset';
+
+function wasDeviceReset() {
+  try { return !!localStorage.getItem(DEVICE_RESET_KEY); } catch (_) { return false; }
+}
+
+function clearDeviceReset() {
+  try { localStorage.removeItem(DEVICE_RESET_KEY); } catch (_) { /* nothing to clear */ }
+}
+
 function purgeStorage() {
   const username = getUsername();
   localStorage.clear();
   sessionStorage.clear();
   if (username) localStorage.setItem('username', username);
+  localStorage.setItem(DEVICE_RESET_KEY, new Date().toISOString());
   try { indexedDB.deleteDatabase('ideem'); } catch (_) { /* ignore */ }
   window.location.replace(window.location.pathname);
 }
