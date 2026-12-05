@@ -1,24 +1,32 @@
 /* theme.css -- the event look, after the GITEX GLOBAL site (gitex.com):
  * Host Grotesk for text and Bricolage Grotesque for display type (both
- * from Google Fonts, linked in each page's head), a light ground with faint
- * blue and orange glows, a white header carrying the Swissbit and Ideem
- * logos over the blue-to-orange signature gradient, a gradient hero band
- * with a slanted lower edge, a white card with soft rounded corners, and
- * pill buttons in orange and blue. Everything is scoped to body.theme and
- * loads after style.css; the variables below re-colour style.css itself.
- * Replaced party.css (the Authenticate 2026 party look) on 2026-11-30. */
+ * from Google Fonts, linked in each page's head), the light ground of
+ * gitex.com's hero with an abstract colour ring in its top corner, the
+ * Swissbit and Ideem logos on that ground, a heavy condensed headline whose
+ * second line is led by a black rule, a black tilted ribbon, white cards
+ * capped with the blue-to-orange signature gradient as the GITEX PLUS popup
+ * is, pill buttons in orange and blue, and the pale-blue step cards and
+ * light tiles of the GITEX PLUS dialog and widget. Everything is scoped to
+ * body.theme and loads after style.css; the variables below re-colour
+ * style.css itself. Replaced party.css (the Authenticate 2026 party look)
+ * on 2026-11-30; the gradient hero band gave way to the light hero on
+ * 2026-12-05. */
 
 body.theme {
   --gx-orange: #ff4b00;
   --gx-orange-hover: #e24300;
   --gx-orange-text: #c2410c;   /* orange for small text: 5:1 on white */
+  --gx-orange-soft: #ffe9df;   /* the widget's arrow discs */
   --gx-blue: #0649f8;
   --gx-blue-hover: #0538c4;
   --gx-ink: #11142a;
   --gx-tint: #eef2ff;          /* the pale blue of GITEX's step cards */
+  --gx-tile: #f8fafc;          /* the GITEX PLUS widget's tiles */
+  --gx-tile-border: #e2e7f0;
   --gx-signature: linear-gradient(90deg, #0800ff 0%, #79008a 45%, #c00055 70%, #f12f24 100%);
-  --gx-band: linear-gradient(120deg, #0a47ff 0%, #762e8e 50%, #ff4800 100%);
   --gx-display: 'Bricolage Grotesque', 'Host Grotesk', system-ui, sans-serif;
+  --gx-column: 400px;          /* the card's width; the header and hero line up with it */
+  --gx-gutter: 16px;
 
   /* style.css's own variables, re-coloured */
   --color-primary: var(--gx-ink);
@@ -39,38 +47,79 @@ body.theme {
   --radius-lg: 22px;
   --shadow-card: 0 2px 6px rgba(17, 20, 42, 0.04), 0 18px 48px rgba(17, 20, 42, 0.10);
 
+  /* A stacking context, so the colour ring below sits over the ground and
+     under everything else */
+  position: relative;
+  z-index: 0;
   margin: 0;
   padding: 0;
   min-height: 100vh;
   display: block;
   font-family: 'Host Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
   color: var(--color-text);
+  /* gitex.com's hero ground, as its stylesheet draws it */
   background:
-    radial-gradient(at 88% 8%, rgba(6, 73, 248, 0.08) 0%, rgba(6, 73, 248, 0) 38%),
-    radial-gradient(at 6% 62%, rgba(255, 75, 0, 0.07) 0%, rgba(255, 75, 0, 0) 42%),
+    radial-gradient(at 74% 12%, #effaff 0%, rgba(239, 250, 255, 0) 32%),
+    radial-gradient(at 9% 55%, #ffffff 0%, #f7f7f7 58%, rgba(247, 247, 247, 0) 75%),
     linear-gradient(135deg, #fafafa, #ffffff 55%, #f4f9fc);
-  background-attachment: fixed;
 }
 
-/* ----- Header: the two logos, then the signature gradient as a rule ----- */
+/* The registration card is wider */
+body.theme.theme-wide {
+  --gx-column: 520px;
+}
+
+/* The colour ring in the top corner: an abstract nod to the swirl on
+   gitex.com's hero, drawn as a conic gradient masked to a ring. The box
+   stays inside the viewport, so nothing scrolls sideways. On a phone or a
+   tablet its centre sits just past the right edge, so only an arc shows,
+   clear of the logos and the headline; on a wide screen the whole ring
+   sits in the corner beside the column. */
+body.theme::before {
+  --ring-at: calc(100% + 30px) 70px;
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  right: 0;
+  width: min(100%, 560px);
+  height: 420px;
+  pointer-events: none;
+  /* From the bottom round the left to the top, the half a phone shows:
+     blue, violet, magenta, red, orange; the hidden half runs back to blue */
+  background: conic-gradient(from 180deg at var(--ring-at),
+    #0649f8 0%, #19b5ff 10%, #4b1fd6 22%, #a0007a 32%, #e0102f 41%, #ff4b00 50%,
+    #ffb300 70%, #0649f8 100%);
+  -webkit-mask: radial-gradient(circle at var(--ring-at), transparent 0 92px, #000 104px 148px, transparent 162px);
+  mask: radial-gradient(circle at var(--ring-at), transparent 0 92px, #000 104px 148px, transparent 162px);
+  opacity: 0.85;
+}
+
+@media (min-width: 1100px) {
+  body.theme::before {
+    --ring-at: 74% 22%;
+  }
+}
+
+/* ----- Header: the two logos on the hero's ground ----- */
 
 .theme .site-header {
-  background: #fff;
+  background: transparent;
 }
 
 .theme .site-header-inner {
-  max-width: 1100px;
+  box-sizing: border-box;
+  max-width: calc(var(--gx-column) + 2 * var(--gx-gutter));
   margin: 0 auto;
-  padding: 14px 20px;
+  padding: 18px var(--gx-gutter) 0;
   display: flex;
   align-items: center;
-  justify-content: center;
 }
 
 .theme .site-brand {
   display: inline-flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
   text-decoration: none;
 }
 
@@ -80,65 +129,105 @@ body.theme {
   object-fit: contain;
 }
 
-.theme .brand-swissbit { height: 34px; }
-.theme .brand-ideem    { height: 22px; }
+.theme .brand-swissbit { height: 30px; }
+.theme .brand-ideem    { height: 20px; }
 
 .theme .brand-x {
   font-family: var(--gx-display);
-  font-size: 1.25rem;
+  font-size: 1.125rem;
   font-weight: 600;
   line-height: 1;
   color: var(--color-text-tertiary);
 }
 
-.theme .site-rule {
-  height: 4px;
-  background: var(--gx-signature);
-}
-
-/* ----- Hero band: gradient, display type, a slanted lower edge ----- */
+/* ----- Hero: gitex.com's headline and ribbon ----- */
 
 .theme .hero {
-  background: var(--gx-band);
-  color: #fff;
-  text-align: center;
-  padding: 34px 20px 72px;
-  clip-path: polygon(0 0, 100% 0, 100% 78%, 0 100%);
+  box-sizing: border-box;
+  max-width: calc(var(--gx-column) + 2 * var(--gx-gutter));
+  margin: 0 auto;
+  padding: 26px var(--gx-gutter) 30px;
+  text-align: left;
+  color: #212529;
 }
 
-.theme .hero-eyebrow {
-  margin: 0 0 10px;
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  opacity: 0.85;
-}
-
+/* Heavy and condensed, as gitex.com's Neuversa headline is: Bricolage
+   Grotesque at its narrowest width is the nearest free face */
 .theme .hero-title {
   margin: 0;
   font-family: var(--gx-display);
-  font-size: clamp(1.75rem, 7vw, 2.75rem);
-  font-weight: 800;
-  line-height: 1.02;
-  letter-spacing: -0.01em;
+  font-size: clamp(3rem, 15vw, 4.5rem);
+  font-stretch: 75%;
+  font-weight: 700;
+  line-height: 0.92;
+  letter-spacing: -0.02em;
   text-transform: uppercase;
 }
 
-/* ----- The page column; the card rides up over the band's edge ----- */
+.theme .hero-line {
+  display: block;
+}
+
+/* The second line, led by a black rule */
+.theme .hero-ruled {
+  position: relative;
+  display: inline-block;
+  padding-left: 1.9em;
+}
+
+.theme .hero-ruled::before {
+  content: '';
+  position: absolute;
+  left: 0.12em;
+  bottom: 0.14em;
+  width: 1.45em;
+  height: 0.09em;
+  background: currentColor;
+}
+
+/* The ribbon: white on black, tilted, as gitex.com sets its tag lines */
+.theme .hero-tag {
+  margin: 18px 0 0;
+}
+
+.theme .hero-tag span {
+  display: inline-block;
+  padding: 0.08em 0.6em 0.2em;
+  background: #000;
+  color: #fff;
+  border-radius: 0.45em;
+  font-family: var(--gx-display);
+  font-size: 1.125rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  transform: rotate(-4deg);
+  transform-origin: left center;
+}
+
+/* ----- The page column ----- */
 
 .theme .page {
   display: flex;
   flex-direction: column;
   align-items: center;
   width: 100%;
-  padding: 0 16px 32px;
-  margin-top: -44px;
-  position: relative;
+  padding: 0 var(--gx-gutter) 32px;
+}
+
+/* White, capped with the signature gradient as the GITEX PLUS popup is.
+   The gradient layer covers only the top, so it cannot fringe the
+   rounded bottom corners. */
+.theme .card,
+.theme .popup-card {
+  border: 0;
+  border-top: 7px solid transparent;
+  background:
+    linear-gradient(#fff, #fff) padding-box,
+    var(--gx-signature) top / 100% 32px no-repeat border-box;
 }
 
 .theme .card {
-  border: none;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
 }
@@ -190,7 +279,7 @@ body.theme {
   font-weight: 700;
 }
 
-/* ----- Buttons: pills, capitals, orange first and blue second ----- */
+/* ----- Buttons: pills in bold capitals, orange first and blue second ----- */
 
 .theme .btn {
   font-family: 'Host Grotesk', system-ui, sans-serif;
@@ -200,9 +289,9 @@ body.theme {
 .theme .btn-secondary {
   border-radius: 999px;
   padding: 15px 22px;
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0;
   text-transform: uppercase;
 }
 
@@ -229,28 +318,67 @@ body.theme {
   outline-offset: 3px;
 }
 
-/* The protected actions: GITEX's pale-blue step cards */
+/* The protected actions: the GITEX PLUS widget's tiles, label at the foot
+   and an orange arrow disc in the corner (::before; ::after is the
+   spinner while the step-up runs) */
 .theme .btn-action {
-  min-height: 84px;
-  background: var(--gx-tint);
-  color: var(--gx-blue);
-  border: none;
-  border-radius: 18px;
-  font-size: 0.875rem;
+  position: relative;
+  min-height: 96px;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 14px 16px;
+  text-align: left;
+  background: var(--gx-tile);
+  color: var(--gx-ink);
+  border: 1px solid var(--gx-tile-border);
+  border-radius: 16px;
+  font-size: 0.9375rem;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0;
   box-shadow: none;
 }
 
+.theme .btn-action::before {
+  content: '\2192';
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 75, 0, 0.35);
+  background: var(--gx-orange-soft);
+  color: var(--gx-orange);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .theme .btn-action:hover {
-  background: var(--gx-blue);
+  background: #fff;
+  color: var(--gx-ink);
+  border-color: var(--gx-orange);
+  box-shadow: 0 10px 24px rgba(17, 20, 42, 0.10);
+}
+
+.theme .btn-action:hover::before {
+  background: var(--gx-orange);
   color: #fff;
-  box-shadow: 0 10px 24px rgba(6, 73, 248, 0.25);
+}
+
+.theme .btn-action.loading {
+  color: transparent;
+}
+
+.theme .btn-action.loading::before {
+  visibility: hidden;
 }
 
 .theme .btn-action.loading::after {
-  border-color: rgba(6, 73, 248, 0.25);
-  border-top-color: var(--gx-blue);
+  border-color: rgba(255, 75, 0, 0.25);
+  border-top-color: var(--gx-orange);
 }
 
 /* ----- Flash messages and pills ----- */
@@ -292,8 +420,9 @@ body.theme {
 
 .theme .sna-title {
   font-family: var(--gx-display);
-  font-size: 1.125rem;
-  font-weight: 800;
+  font-size: 1.375rem;
+  font-stretch: 75%;
+  font-weight: 700;
   text-transform: uppercase;
   color: var(--gx-ink);
 }
@@ -307,14 +436,13 @@ body.theme {
   border-radius: 14px;
 }
 
-/* ----- Dialogs: the GITEX popup -- heavy title, numbered step cards ----- */
+/* ----- Dialogs: the GITEX PLUS popup -- heavy title, step cards ----- */
 
 .theme .popup-overlay {
   background: rgba(17, 20, 42, 0.55);
 }
 
 .theme .popup-card {
-  border: none;
   border-radius: 26px;
   box-shadow: 0 24px 64px rgba(17, 20, 42, 0.28);
 }
@@ -342,11 +470,16 @@ body.theme {
   gap: 10px;
 }
 
+/* Each step: the number disc on the left, then "STEP n" over the text.
+   The disc and the label are pseudo-elements placed on the grid; the
+   step's text falls into the one cell left, under the label. */
 .theme .popup-steps li {
   counter-increment: gx-step;
-  display: flex;
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  column-gap: 14px;
+  row-gap: 2px;
   align-items: center;
-  gap: 14px;
   padding: 12px 14px;
   background: var(--gx-tint);
   border-radius: 16px;
@@ -358,16 +491,29 @@ body.theme {
 
 .theme .popup-steps li::before {
   content: counter(gx-step);
-  flex: none;
+  grid-column: 1;
+  grid-row: 1 / span 2;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   background: var(--gx-blue);
   color: #fff;
   font-weight: 700;
-  font-size: 1rem;
+  font-size: 1.0625rem;
+}
+
+.theme .popup-steps li::after {
+  content: 'Step ' counter(gx-step);
+  grid-column: 2;
+  grid-row: 1;
+  align-self: end;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gx-blue);
 }
 
 .theme .popup-note {
@@ -392,15 +538,18 @@ body.theme {
 /* ----- Phones ----- */
 
 @media (max-width: 600px) {
-  .theme .brand-swissbit { height: 28px; }
-  .theme .brand-ideem    { height: 18px; }
-
-  .theme .hero {
-    padding: 26px 16px 64px;
+  body.theme {
+    --gx-gutter: 14px;
   }
 
-  .theme .page {
-    margin-top: -40px;
-    padding: 0 12px 28px;
+  .theme .brand-swissbit { height: 26px; }
+  .theme .brand-ideem    { height: 17px; }
+
+  .theme .hero {
+    padding: 22px var(--gx-gutter) 26px;
+  }
+
+  .theme .hero-tag span {
+    font-size: 1rem;
   }
 }

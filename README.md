@@ -792,8 +792,9 @@ Demo-swissbit/
   key-enroll.js        -- The discoverable create that puts a phone number on an iShield key, as a
                           function for register.js (the measured options; fido-test.js defaults to them)
   partners/swissbit.png, ideem-logo.png -- The two logos in each page's header
-  theme.css            -- The event look, after gitex.com (Host Grotesk and Bricolage Grotesque, a
-                          gradient hero band, pill buttons), scoped to body.theme; index.html and register.html
+  theme.css            -- The event look, after gitex.com (Host Grotesk and Bricolage Grotesque, a light
+                          hero with a condensed headline and a tilted ribbon, pill buttons), scoped to
+                          body.theme; index.html and register.html
   zsm_chip.png, passkeys.png -- The icons in the verification panel's header
   api/db.js            -- Vercel function: proxy to the user API (/db/*)
   zsm_app_config.json  -- Ideem application credentials

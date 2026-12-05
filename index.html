@@ -6,7 +6,7 @@
   <title>Secure Login | Swissbit &times; Ideem</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Host+Grotesk:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&family=Host+Grotesk:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="./style.css">
   <!-- The event theme (after gitex.com) layered over the shared styles -->
   <link rel="stylesheet" href="./theme.css">
@@ -21,7 +21,8 @@
 </head>
 <body class="theme">
 
-  <!-- Header: the Swissbit and Ideem logos over the signature gradient (theme.css) -->
+  <!-- Header: the Swissbit and Ideem logos on the hero's light ground, as
+       gitex.com's header sits on its own (theme.css) -->
   <header class="site-header">
     <div class="site-header-inner">
       <a class="site-brand" href="./index.html">
@@ -31,11 +32,12 @@
       </a>
     </div>
   </header>
-  <div class="site-rule" aria-hidden="true"></div>
 
+  <!-- Hero: gitex.com's headline, two lines with a black rule leading the
+       second, then its black tilted ribbon -->
   <section class="hero">
-    <p class="hero-eyebrow">FIDO Key &middot; Passkey &middot; ZSM</p>
-    <h1 class="hero-title">Secure Login</h1>
+    <h1 class="hero-title"><span class="hero-line">Secure</span> <span class="hero-line hero-ruled">Login</span></h1>
+    <p class="hero-tag"><span>FIDO Key &middot; Passkey &middot; ZSM</span></p>
   </section>
 
   <!-- The demo: header, card and footer, centred as style.css lays them out -->
